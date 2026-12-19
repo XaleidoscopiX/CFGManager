@@ -146,7 +146,7 @@ public partial class MainWindow
         int style=(int)V("style");
         byte C(string field)=>(byte)Math.Clamp(V(field,field=="alpha"?255:0),0,255);
         var ink=new SolidColorBrush(Color.FromArgb(C(Legacy("color_a","alpha")?"alpha":"color_a"),C("color_r"),C("color_g"),C("color_b")));
-        if(old && Value("cl_crosshaircolor")!=null && Value("cl_crosshaircolor_a")==null)
+        if(old && Value("cl_crosshaircolor")!=null && "rgba".All(c=>Value("cl_crosshaircolor_"+c)==null))
         {
             var preset=(int)V("color");
             var legacy=preset switch{0=>Colors.Red,1=>Colors.Lime,2=>Colors.Yellow,3=>Colors.Blue,4=>Colors.Cyan,_=>ink.Color};
@@ -154,7 +154,7 @@ public partial class MainWindow
         }
         var edge=new SolidColorBrush(Color.FromArgb(C("outline_a"),C("outline_r"),C("outline_g"),C("outline_b")));
         var canvas=new Canvas{Width=0,Height=0,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        canvas.UseLayoutRounding=false;
+        canvas.UseLayoutRounding=true;
         canvas.RenderTransform=new ScaleTransform(transform.X,transform.Y);
         if(full && !fill)
         {
@@ -169,18 +169,27 @@ public partial class MainWindow
         void Bar(double x,double y,double a,double b,bool ring=false)
         {
             if(a<=0||b<=0)return;
-            if(!ring && V("_drawoutline")>0)
+            void Box(double left,double top,double w,double h,Brush brush,bool outline)
+            {
+                var horizontal=CrosshairScale.Snap(left,w,transform.X*dpi.DpiScaleX);
+                var vertical=CrosshairScale.Snap(top,h,transform.Y*dpi.DpiScaleY);
+                var rect=new Rectangle{Width=horizontal.Size,Height=vertical.Size,Fill=brush,UseLayoutRounding=false};
+                RenderOptions.SetEdgeMode(rect,EdgeMode.Aliased);
+                Canvas.SetLeft(rect,horizontal.Start);Canvas.SetTop(rect,vertical.Start);
+                if(outline)canvas.Children.Insert(0,rect);else canvas.Children.Add(rect);
+            }
+            if(ring)
+            {
+                var circle=new Ellipse{Width=a,Height=b,Stroke=ink,StrokeThickness=Math.Min(width,Math.Min(a,b)/2),UseLayoutRounding=false};
+                Canvas.SetLeft(circle,x);Canvas.SetTop(circle,y);canvas.Children.Add(circle);
+                return;
+            }
+            if(V("_drawoutline")>0)
             {
                 double border=V("_drawoutline")==2?0.5:1;
-                var outline=new Rectangle{Width=a+2*border,Height=b+2*border,Fill=edge};
-                Canvas.SetLeft(outline,x-border);Canvas.SetTop(outline,y-border);
-                canvas.Children.Insert(0,outline);
+                Box(x-border,y-border,a+2*border,b+2*border,edge,true);
             }
-            Shape shape=ring?new Ellipse():new Rectangle();
-            shape.Width=a;shape.Height=b;
-            if(ring){shape.Stroke=ink;shape.StrokeThickness=Math.Min(width,Math.Min(a,b)/2);}
-            else shape.Fill=ink;
-            Canvas.SetLeft(shape,x);Canvas.SetTop(shape,y);canvas.Children.Add(shape);
+            Box(x,y,a,b,ink,false);
         }
         double radius=Math.Max(2,length+gap);
         if(style is 1 or 3)Bar(-radius,-radius,radius*2,radius*2,true);

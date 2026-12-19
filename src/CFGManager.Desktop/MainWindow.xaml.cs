@@ -61,7 +61,8 @@ public partial class MainWindow : Window
         Refresh.Click+=(_,_)=>Run(()=>{if(ConfirmLeave())Scan();});
         Discard.Click+=(_,_)=>{if(ConfirmLeave()){draft.Clear();script=null;Render();}};
         SaveButton.Click+=(_,_)=>Run(()=>{Refresh.Focus();Review();});
-        Profiles.Click+=(_,_)=>Run(ShowLibrary);
+        TrackPopup(Profiles,LibraryPopup);
+        Profiles.Click+=(_,_)=>{if(LibraryPopup.IsOpen)LibraryPopup.IsOpen=false;else Run(ShowLibrary);};
         Import.Click+=(_,_)=>Run(()=>ImportConfigurations());
         Closing+=(_,e)=>e.Cancel=!ConfirmLeave();
         PreviewKeyDown+=(_,e)=>{

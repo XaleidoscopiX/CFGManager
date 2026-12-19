@@ -81,6 +81,26 @@ public class PracticeTests
         Assert.Equal(1.5,fit.X);Assert.Equal(fit.X,fit.Y);
     }
 
+    [Theory]
+    [InlineData(1.5)]
+    [InlineData(1.125)]
+    [InlineData(0.75)]
+    [InlineData(1.33333333)]
+    public void SnapOppositeBarsToMatchingDevicePixels(double scale)
+    {
+        foreach(double thickness in new[]{1d,2d,3d,5d})
+        {
+            var center=CrosshairScale.Snap(-thickness/2,thickness,scale);
+            var left=CrosshairScale.Snap(-11,8,scale);
+            var right=CrosshairScale.Snap(3,8,scale);
+            Assert.Equal(left.Size,right.Size);
+            Assert.Equal(-right.Start,left.Start+left.Size,6);
+            Assert.InRange(center.Size*scale,1,thickness*scale+0.5);
+            foreach(var n in new[]{center.Start,center.Size,left.Start,left.Size,right.Start})
+                Assert.Equal(Math.Round(n*scale),n*scale,6);
+        }
+    }
+
     [Fact]
     public void ScaleReferenceBeforeStretchAndEstimateLegacyIndividually()
     {

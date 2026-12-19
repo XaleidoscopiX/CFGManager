@@ -176,20 +176,91 @@ public partial class MainWindow
     {
         var prefix=edge?"cl_crosshairoutline_":"cl_crosshaircolor_";
         string[] rgb="rgb".Select(c=>prefix+c).ToArray();
-        bool complete=rgb.All(k=>byte.TryParse(Value(k),out _));
-        var hex=complete?"#"+string.Concat(rgb.Select(k=>byte.Parse(Value(k)!).ToString("X2"))):"";
-        var field=new Wpf.Ui.Controls.TextBox{Width=100,Text=hex,PlaceholderText="#RRGGBB",MaxLength=7};
-        var use=Btn("应用",()=>{
-            string input=field.Text.Trim().TrimStart('#');
-            if(input.Length!=6||!input.All(char.IsAsciiHexDigit))throw new FormatException("请输入六位十六进制颜色，如 #55EEAA。");
+        var swatch=new Border{Width=40,Height=30,CornerRadius=new(6),Tag=prefix+"swatch",BorderBrush=B("Line"),BorderThickness=new(1)};
+        var resetColor=Reset(rgb);
+        var header=Txt("",12,"Muted");
+        var body=Stack(Pair(Stack(Txt(edge?"描边颜色":"准星颜色",14,"Ink",true),header),Row(swatch,Txt("  "),resetColor)));
+        var field=new Wpf.Ui.Controls.TextBox{Width=120,PlaceholderText="#RRGGBB",Tag=prefix+"hex",IsEnabled=rgb.All(Supports)};
+        var inputs=new TextBox[3];
+        var sliders=new Slider[3];
+        bool syncing=false;
+        string Hex()=>rgb.All(k=>byte.TryParse(Value(k),out _))?
+            "#"+string.Concat(rgb.Select(k=>byte.Parse(Value(k)!).ToString("X2"))):"";
+        void Sync(bool redraw=true)
+        {
+            syncing=true;
+            try
+            {
+                for(int i=0;i<3;i++)
+                {
+                    bool present=byte.TryParse(Value(rgb[i]),out var value);
+                    string text=present?value.ToString():"";
+                    if(inputs[i].Text!=text)inputs[i].Text=text;
+                    sliders[i].Value=value;
+                }
+                var hex=Hex();
+                if(field.Text!=hex)field.Text=hex;
+                swatch.Background=hex.Length>0?Paint(hex):B("Input");
+                swatch.ToolTip=hex.Length>0?hex:Missing;
+                resetColor.IsEnabled=rgb.Any(draft.ContainsKey);
+                header.Text=hex.Length>0?"RGB    ·    0 – 255":Missing+" · 颜色分量不完整";
+                if(redraw && Pinned.Children.OfType<Border>().FirstOrDefault() is {} host)host.Child=Preview(174);
+            }
+            finally{syncing=false;}
+        }
+        string[] channels=["R  红","G  绿","B  蓝"];
+        string[] accents=["#ED6262","#22B876","#509AF5"];
+        for(int j=0;j<3;j++)
+        {
+            int i=j;
+            string key=rgb[i];
+            var slider=sliders[i]=new Slider{Tag=key,Maximum=255,SmallChange=1,LargeChange=10,TickFrequency=1,
+                IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,IsEnabled=Supports(key),Foreground=Paint(accents[i]),
+                Margin=new(18,0,10,0),VerticalAlignment=VerticalAlignment.Center};
+            var number=inputs[i]=new Wpf.Ui.Controls.TextBox{Tag=key+"-input",Width=80,PlaceholderText="未设置",
+                IsEnabled=Supports(key),HorizontalContentAlignment=HorizontalAlignment.Center,ToolTip="0 到 255 的整数"};
+            slider.ValueChanged+=(_,_)=>{
+                if(syncing)return;
+                Edit(key,((int)slider.Value).ToString());Sync();
+            };
+            void Commit()
+            {
+                if(syncing)return;
+                if(number.Text=="" && Value(key)==null){UpdateStatus();return;}
+                if(byte.TryParse(number.Text.Trim(),NumberStyles.None,CultureInfo.InvariantCulture,out byte value))
+                {Edit(key,value.ToString());Sync();}
+                else
+                {
+                    Sync(false);UpdateStatus();Status.Text="颜色分量必须是 0 到 255 的整数，已恢复上次的值。";Status.Foreground=B("Warn");
+                }
+            }
+            number.TextChanged+=(_,_)=>{if(!syncing && number.IsKeyboardFocused)SaveButton.IsEnabled=true;};
+            number.LostKeyboardFocus+=(_,_)=>Commit();
+            number.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;Commit();number.SelectAll();}};
+            var label=Stack(Txt(channels[i],13,"Ink",true),Txt(key,11,"Muted"));
+            label.Width=160;
+            var row=new DockPanel{Margin=new(0,7,0,0)};
+            DockPanel.SetDock(number,Dock.Right);row.Children.Add(number);row.Children.Add(label);row.Children.Add(slider);
+            body.Children.Add(row);
+        }
+        void ApplyHex()
+        {
+            if(syncing)return;
+            var input=field.Text.Trim();
+            if(input.StartsWith('#'))input=input[1..];
+            if(input.Length!=6||!input.All(char.IsAsciiHexDigit))
+            {
+                Sync(false);UpdateStatus();Status.Text="请使用六位十六进制色码，例如 #55EEAA。";Status.Foreground=B("Warn");return;
+            }
             for(int i=0;i<3;i++)Edit(rgb[i],Convert.ToByte(input.Substring(i*2,2),16).ToString());
-            Render(true);
-        });
-        field.IsEnabled=use.IsEnabled=rgb.All(Supports);
-        var swatch=new Border{Width=28,Height=28,CornerRadius=new(6),Background=complete?Paint(hex):B("Input")};
-        var body=Stack(Pair(Stack(Txt(edge?"描边颜色":"准星颜色",14,"Ink",true),
-            Txt(complete?prefix+"r / g / b":Missing+" · 颜色分量不完整",12,"Muted")),
-            Row(swatch,Txt("  "),field,Txt("  "),use,Txt("  "),Reset(rgb))));
+            Sync();
+        }
+        field.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;ApplyHex();}};
+        field.TextChanged+=(_,_)=>{if(!syncing && field.IsKeyboardFocused)SaveButton.IsEnabled=true;};
+        field.LostKeyboardFocus+=(_,_)=>{if(field.Text!=Hex())ApplyHex();};
+        var use=Btn("应用色码",ApplyHex);use.IsEnabled=field.IsEnabled;
+        body.Children.Add(new Expander{Header="十六进制色码",Margin=new(0,8,0,0),Content=Row(field,Txt("  "),use)});
+        Sync(false);
         string alpha=prefix+"a";
         var opacity=Value(alpha);
         if(byte.TryParse(opacity,out var n))

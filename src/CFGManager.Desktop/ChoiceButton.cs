@@ -7,6 +7,40 @@ using System.Windows.Media;
 namespace CFGManager.Desktop;
 public partial class MainWindow
 {
+    // Auto-dismiss on mouse-down races Button.Click on release. Keep ownership of the
+    // gesture until a full click toggles the same trigger, and dismiss elsewhere on press.
+    static void TrackPopup(Button trigger,Popup popup)
+    {
+        popup.StaysOpen=true;
+        trigger.Unloaded+=(_,_)=>popup.IsOpen=false;
+        popup.Opened+=(_,_)=>{
+            if(Window.GetWindow(trigger) is not {} owner)return;
+            var root=popup.Child;
+            void Close(object? sender,EventArgs args)=>popup.IsOpen=false;
+            void Outside(object sender,MouseButtonEventArgs e)
+            {
+                if(e.OriginalSource is DependencyObject source &&
+                   (root.IsAncestorOf(source)||source==root))return;
+                if(e.ChangedButton==MouseButton.Left && trigger.IsMouseOver)return;
+                popup.IsOpen=false;
+            }
+            void Cancel(object sender,KeyEventArgs e)
+            {
+                if(e.Key!=Key.Escape)return;
+                e.Handled=true;popup.IsOpen=false;trigger.Focus();
+            }
+            void Closed(object? sender,EventArgs args)
+            {
+                owner.PreviewMouseDown-=Outside;owner.PreviewKeyDown-=Cancel;root.PreviewKeyDown-=Cancel;
+                owner.Deactivated-=Close;owner.LocationChanged-=Close;owner.SizeChanged-=Close;
+                popup.Closed-=Closed;
+            }
+            owner.PreviewMouseDown+=Outside;owner.PreviewKeyDown+=Cancel;root.PreviewKeyDown+=Cancel;
+            owner.Deactivated+=Close;owner.LocationChanged+=Close;owner.SizeChanged+=Close;
+            popup.Closed+=Closed;
+        };
+    }
+
     // Each option needs its own full press and release. Moving focus never commits a value.
     sealed class ChoiceButton:Button
     {
@@ -24,15 +58,15 @@ public partial class MainWindow
                 if(index>=0)change(index);
             }
         }
-        public readonly Popup Menu=new(){StaysOpen=false,AllowsTransparency=true};
+        public readonly Popup Menu=new(){AllowsTransparency=true};
         public ChoiceButton(string[] items,int selected,Action<int> onChange,double width,string? search=null)
         {
             Style=(Style)Application.Current.FindResource(typeof(Button));
             Items=items;index=selected;change=onChange;Width=width;prompt=search;
             HorizontalContentAlignment=HorizontalAlignment.Stretch;Padding=new(10,5,10,5);
             ShowLabel();
-            Click+=(_,_)=>Open();
-            Unloaded+=(_,_)=>Menu.IsOpen=false;
+            TrackPopup(this,Menu);
+            Click+=(_,_)=>{if(Menu.IsOpen)Menu.IsOpen=false;else Open();};
             PreviewKeyDown+=(_,e)=>{if(e.Key is Key.Down or Key.F4){e.Handled=true;Open();}};
         }
         void ShowLabel()
@@ -82,7 +116,7 @@ public partial class MainWindow
             var frame=Card(panel,"Input",7,0);
             frame.BorderBrush=B("Line");frame.Width=width;frame.MaxHeight=room;
             frame.PreviewKeyDown+=(_,e)=>{
-                if(e.Key==Key.Escape || e.Key==Key.Tab){e.Handled=true;Menu.IsOpen=false;Focus();return;}
+                if(e.Key==Key.Tab){e.Handled=true;Menu.IsOpen=false;Focus();return;}
                 if(e.Key is Key.Up or Key.Down)
                 {
                     e.Handled=true;
@@ -91,12 +125,6 @@ public partial class MainWindow
                     else if(pos<0 && prompt!=null)search.Focus();
                 }
             };
-            void Close(object? sender,EventArgs args)=>Menu.IsOpen=false;
-            void Closed(object? sender,EventArgs args)
-            {
-                win.LocationChanged-=Close;win.Deactivated-=Close;win.SizeChanged-=Close;Menu.Closed-=Closed;
-            }
-            win.LocationChanged+=Close;win.Deactivated+=Close;win.SizeChanged+=Close;Menu.Closed+=Closed;
             Menu.Child=frame;Menu.IsOpen=true;
             if(prompt!=null)search.Focus();
             else if(list.Children.Count>0 && list.Children[Math.Max(index,0)] is Button current)

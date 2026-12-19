@@ -74,6 +74,14 @@ public partial class MainWindow
             w.Go("画面");
             var mode=Descendants(w.Page).OfType<ChoiceButton>().Single(x=>x.Tag as string=="setting.fullscreen");
             if(mode.SelectedIndex!=0||mode.Items.Length!=3||w.draft.Count!=0)throw new Exception("mode mapping");
+            w.UpdateLayout();
+            var aa=Descendants(w.Page).OfType<ChoiceButton>().Single(x=>x.Tag as string=="setting.msaa_samples");
+            int initial=aa.SelectedIndex;
+            aa.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!aa.Menu.IsOpen || !aa.Menu.StaysOpen)throw new Exception("popup press ownership");
+            aa.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(aa.Menu.IsOpen || aa.SelectedIndex!=initial || w.draft.Count!=0)throw new Exception("trigger toggle");
+            Report("Repeated dropdown click PASS");
             mode.SelectedIndex=1;
             if(w.draft.Count!=1||w.draft["setting.fullscreen"]!="0")throw new Exception("expected minimal mode diff");
             w.draft.Clear();
@@ -189,16 +197,45 @@ public partial class MainWindow
             w.Go("备份");Snap("restore");
             w.Go("准星");w.UpdateLayout();
             var menus=Descendants(w.Pinned).OfType<ChoiceButton>().ToArray();
+            menus[0].SelectedIndex=Array.IndexOf(modes,(1920,1080))+1;
             menus[1].SelectedIndex=3;
             Snap("stretch");
             var canvas=Descendants(w.Pinned).OfType<Canvas>().Single();
             var stretch=(ScaleTransform)canvas.RenderTransform;
             if(Math.Abs(stretch.ScaleX/stretch.ScaleY-4d/3)>0.0001)throw new Exception("stretch");
+            var bars=canvas.Children.OfType<System.Windows.Shapes.Rectangle>().ToArray();
+            if(bars.Length!=4||bars.Any(r=>RenderOptions.GetEdgeMode(r)!=EdgeMode.Aliased))throw new Exception("bar rendering");
+            var dpi=VisualTreeHelper.GetDpi(w);
+            foreach(var bar in bars)
+            {
+                var sizes=new[]{Canvas.GetLeft(bar)*stretch.ScaleX*dpi.DpiScaleX,Canvas.GetTop(bar)*stretch.ScaleY*dpi.DpiScaleY,
+                    bar.Width*stretch.ScaleX*dpi.DpiScaleX,bar.Height*stretch.ScaleY*dpi.DpiScaleY};
+                if(sizes.Any(v=>Math.Abs(v-Math.Round(v))>0.0001))throw new Exception("fractional bar");
+            }
             menus[2].SelectedIndex=1;
             Snap("fit");
             var fit=(ScaleTransform)Descendants(w.Pinned).OfType<Canvas>().Single().RenderTransform;
             if(fit.ScaleX!=fit.ScaleY||w.draft.Count!=0)throw new Exception("fit");
-            Report("Screen scaling PASS");
+            Report("Screen scaling and pixel alignment PASS");
+            var red=Descendants(w.Page).OfType<Slider>().Single(x=>x.Tag as string=="cl_crosshaircolor_r");
+            var green=Descendants(w.Page).OfType<TextBox>().Single(x=>x.Tag as string=="cl_crosshaircolor_g-input");
+            var hexPanel=Descendants(w.Page).OfType<Expander>().First(x=>x.Header as string=="十六进制色码");
+            var hex=Descendants((FrameworkElement)hexPanel.Content).OfType<TextBox>().Single();
+            red.Value=42;
+            if(hex.Text!="#2AFFCA" || w.draft.Count!=1)throw new Exception("RGB to hex");
+            green.Text="128";
+            green.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(green)!,0,System.Windows.Input.Key.Enter){RoutedEvent=UIElement.KeyDownEvent});
+            if(hex.Text!="#2A80CA")throw new Exception("numeric RGB");
+            hex.Text="#FA013C";
+            Descendants((FrameworkElement)hexPanel.Content).OfType<Button>().Single(b=>b.Content as string=="应用色码")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(red.Value!=250 || green.Text!="1" || w.draft.Count!=3 || w.draft.ContainsKey("cl_crosshaircolor"))throw new Exception("hex to RGB");
+            var actual=Descendants(w.Pinned).OfType<System.Windows.Shapes.Rectangle>().Select(x=>((SolidColorBrush)x.Fill).Color).First();
+            if(actual!=Color.FromRgb(250,1,60))throw new Exception("live preview");
+            w.Scroll.ScrollToVerticalOffset(160);Snap("rgb");
+            w.draft.Clear();
+            Report("RGB slider, number input, hex and live preview PASS");
             w.SelectItem(w.Library.Items.Single(i=>i.Paths[0].EndsWith("practice_demo.cfg")));
             if(!w.ScriptMode || w.ScriptDirty || w.script==null)throw new Exception("script detection");
             Snap("script");

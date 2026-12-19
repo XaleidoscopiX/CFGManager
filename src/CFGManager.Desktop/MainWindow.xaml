@@ -21,7 +21,7 @@
       </StackPanel>
      </StackPanel>
      <Button x:Name="Profiles" HorizontalContentAlignment="Stretch" Padding="10,8" Margin="0,0,0,10" AutomationProperties.Name="工作区切换器"/>
-     <Popup x:Name="LibraryPopup" PlacementTarget="{Binding ElementName=Profiles}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="5">
+     <Popup x:Name="LibraryPopup" PlacementTarget="{Binding ElementName=Profiles}" Placement="Bottom" AllowsTransparency="True" VerticalOffset="5">
       <Border Background="{DynamicResource Side}" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="14" Width="594">
        <DockPanel><TextBlock Text="我的工作区" Foreground="{DynamicResource Ink}" FontSize="16" FontWeight="Bold" DockPanel.Dock="Top" Margin="3,0,0,12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="LibraryScroll" MaxHeight="440"><StackPanel x:Name="LibraryRows"/></ScrollViewer>
