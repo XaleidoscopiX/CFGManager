@@ -15,6 +15,7 @@
 *.pdb
 /artifacts/
 /publish/
+/dist/
 
 # Player data must never be part of the project. Tests use inline synthetic strings.
 *.cfg

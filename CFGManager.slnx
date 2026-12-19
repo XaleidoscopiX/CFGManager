@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/CFGManager.Core/CFGManager.Core.csproj" />
+    <Project Path="src/CFGManager.Desktop/CFGManager.Desktop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CFGManager.Core.Tests/CFGManager.Core.Tests.csproj" />

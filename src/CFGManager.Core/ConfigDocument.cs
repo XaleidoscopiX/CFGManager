@@ -81,7 +81,6 @@ public sealed class ConfigDocument
 
     public byte[] ToBytes() => (byte[])original.Clone();
 
-    // The first milestone permits only a single explicit numeric/boolean edit in memory.
     // Use the occurrence index rather than a dictionary so duplicate assignments survive.
     public ConfigDocument WithScalar(int entryIndex, string value)
     {
@@ -93,7 +92,44 @@ public sealed class ConfigDocument
             throw new InvalidOperationException("该条目不支持标量编辑。");
         if (!IsScalar(value)) throw new ArgumentException("仅允许有限数值或布尔值。", nameof(value));
 
-        var token = entry.Arguments[0];
+        return Replace(entry.Arguments[0], value);
+    }
+
+    internal ConfigDocument Bind(int index, string action)
+    {
+        if (!CanEdit || !Catalog.Actions.ContainsKey(action)) throw new InvalidOperationException("不支持此绑键。");
+        var entry = Entries[index];
+        return Replace(entry.Arguments[^1], action);
+    }
+
+    internal ConfigDocument Insert(string key, string value, string group)
+    {
+        if (!CanEdit || !Catalog.SafeKey(key) || !(group == "bindings" ? Catalog.Actions.ContainsKey(value) : IsScalar(value)))
+            throw new InvalidOperationException("无法安全添加该设置。");
+        string nl = Source.Contains("\r\n") ? "\r\n" : Source.Contains('\r') ? "\r" : "\n";
+        string text;
+        if (Format == ConfigFormat.Commands)
+        {
+            string prefix = Source.Length == 0 || Source[^1] is '\r' or '\n' ? "" : nl;
+            string cmd = group == "bindings" ? $"bind \"{key}\"" : key;
+            text = Source + prefix + cmd + " \"" + value + "\"" + nl;
+        }
+        else
+        {
+            var anchor = Entries.LastOrDefault(e => e.Scope.LastOrDefault() == group)
+                ?? throw new InvalidOperationException("未找到安全的写入分组。");
+            var token = anchor.Arguments[0];
+            int at = token.Offset + token.Text.Length + (token.Quoted ? 1 : 0);
+            text = Source.Insert(at, nl + $"\t\t\"{key}\"\t\t\"{value}\"" + nl);
+        }
+        var doc = new ConfigDocument([.. original.AsSpan(0, prefixLength), .. encoding!.GetBytes(text)], Format);
+        if (!doc.CanEdit || doc.Entries.Count != Entries.Count + 1)
+            throw new InvalidOperationException("新增字段校验失败。");
+        return doc;
+    }
+
+    private ConfigDocument Replace(Token token, string value)
+    {
         if (token.Text == value) return this;
         int start = prefixLength + encoding!.GetByteCount(Source.AsSpan(0, token.Offset));
         int end = start + encoding.GetByteCount(token.Text);

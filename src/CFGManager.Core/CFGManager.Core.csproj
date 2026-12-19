@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <EmbeddedResource Include="Compatibility.json" LogicalName="Compatibility.json" />
+    <EmbeddedResource Include="Parameters.json" LogicalName="Parameters.json" />
   </ItemGroup>
 </Project>
