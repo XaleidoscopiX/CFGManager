@@ -67,7 +67,7 @@ public partial class MainWindow
                 Add(Card(Pair(Stack(Txt(Display(f)),Txt(f.Path,11,"Muted")),roles)));
             }
         }
-        Heading("隐私与本地数据  ·  v1.1.0");
+        Heading("隐私与本地数据  ·  v1.3.0");
         Add(Card(Stack(Txt("离线运行，不上传配置、不读取游戏内存、不执行 CFG。备份是原始文件的完整副本，可能含私人信息，请妥善保管。",13,"Muted",false,12),
             Txt(root,12,"Muted",false,12),Row(Btn("打开数据目录",()=>{
                 Directory.CreateDirectory(root);

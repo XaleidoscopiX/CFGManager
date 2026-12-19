@@ -23,14 +23,14 @@ public partial class MainWindow
     }
     static string Brief(string s)=>s.Length>40?s[..37]+"…":s;
     static string Friendly(string s)=>Catalog.Actions.TryGetValue(s,out var label)?label+"  "+s:
-        Catalog.Number(s) is decimal n?n.ToString("0.########"): "自定义指令";
+        Catalog.Number(s) is decimal n?n.ToString("0.########"): Brief(s);
     IEnumerable<(string Id,List<(ConfigFile File,Field Field)> Rows)> Differences()
     {
         foreach(var g in work.Files.SelectMany(file=>file.Effective.Values.Select(field=>(File:file,Field:field)))
             .Where(x=>x.Field.Binding||Catalog.Fields.ContainsKey(x.Field.Id)).GroupBy(x=>x.Field.Id))
         {
             var first=g.First().Field.Value;
-            if(g.Any(x=>!Catalog.Same(x.Field.Value,first)))yield return (g.Key,g.ToList());
+            if(g.Any(x=>!Bindings.Equal(g.Key,x.Field.Value,first)))yield return (g.Key,g.ToList());
         }
     }
 
@@ -59,7 +59,7 @@ public partial class MainWindow
             tiles.Children.Add(b);
         }
         Tile("鼠标灵敏度",Pretty("sensitivity"),"鼠标","Cursor");
-        Tile("已绑定键位",Active.Sum(f=>f.Effective.Values.Count(v=>v.Binding)).ToString()+" 个","键位","Keyboard");
+        Tile("已绑定键位",Active.Sum(f=>f.Effective.Values.Count(v=>v.Binding && Value(v.Id)!=Bindings.Clear)).ToString()+" 个","键位","Keyboard");
         Tile("画面分辨率",Value("setting.defaultres") is string width && Value("setting.defaultresheight") is string height?
             width+" × "+height:Missing,"画面","Desktop");
         Add(tiles);

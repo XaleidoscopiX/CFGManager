@@ -13,7 +13,6 @@ using SymbolRegular=Wpf.Ui.Controls.SymbolRegular;
 using Button=System.Windows.Controls.Button;
 using TextBlock=System.Windows.Controls.TextBlock;
 using MessageBox=System.Windows.MessageBox;
-using ComboBox=System.Windows.Controls.ComboBox;
 using Application=System.Windows.Application;
 using Window=System.Windows.Window;
 
@@ -60,8 +59,8 @@ public partial class MainWindow : Window
         MinHeight=Math.Min(MinHeight,Height);
         MinWidth=Math.Min(MinWidth,Width);
         Refresh.Click+=(_,_)=>Run(()=>{if(ConfirmLeave())Scan();});
-        Discard.Click+=(_,_)=>{if(ConfirmLeave()){draft.Clear();Render();}};
-        SaveButton.Click+=(_,_)=>Run(Review);
+        Discard.Click+=(_,_)=>{if(ConfirmLeave()){draft.Clear();script=null;Render();}};
+        SaveButton.Click+=(_,_)=>Run(()=>{Refresh.Focus();Review();});
         Profiles.Click+=(_,_)=>Run(ShowLibrary);
         Import.Click+=(_,_)=>Run(()=>ImportConfigurations());
         Closing+=(_,e)=>e.Cancel=!ConfirmLeave();
@@ -69,6 +68,9 @@ public partial class MainWindow : Window
             if(e.Key==Key.F5){e.Handled=true;Run(()=>{if(ConfirmLeave())Scan();});}
             if(e.Key==Key.S && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;Refresh.Focus();Run(Review);}
         };
+        SourceInitialized+=(_,_)=>Dispatcher.BeginInvoke(MonitorChanged);
+        LocationChanged+=(_,_)=>MonitorChanged();
+        DpiChanged+=(_,_)=>{previousMonitor=default;Dispatcher.BeginInvoke(MonitorChanged);};
         Theme();
         Scan();
     }
@@ -125,7 +127,7 @@ public partial class MainWindow : Window
         work=Library.Open(Library.Items.Count==0?"":Steam,game,prefs.Scripts,out checkOnly);
         if(!Directory.Exists(game))work.Notices.Add("未定位游戏 CFG 目录，启动脚本检查不完整。请在软件设置中选择目录。");
         if(!keep)rawPath=null;
-        draft.Clear();
+        draft.Clear();script=null;scriptStart=0;
         Render();
     }
     string Display(ConfigFile file)
@@ -139,7 +141,7 @@ public partial class MainWindow : Window
 
     bool Ask(string message,string title="请确认")=>MessageBox.Show(this,message,title,MessageBoxButton.YesNo,
         MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
-    bool ConfirmLeave()=>draft.Count==0||Ask("还有未保存的修改。确定放弃全部草稿吗？");
+    bool ConfirmLeave()=>draft.Count==0 && !ScriptDirty||Ask("还有未保存的修改。确定放弃全部草稿吗？");
     void Info(string text)
     {
 #if SMOKE_BUILD
@@ -195,12 +197,8 @@ public partial class MainWindow : Window
         b.Click+=(_,_)=>Run(click);
         return b;
     }
-    static ComboBox Choice(string[] items,int index,Action<int> onChange,double width=170)
-    {
-        var box=new ComboBox{ItemsSource=items,SelectedIndex=index,Width=width,VerticalAlignment=VerticalAlignment.Center};
-        box.SelectionChanged+=(_,_)=>{if(box.SelectedIndex>=0)onChange(box.SelectedIndex);};
-        return box;
-    }
+    static ChoiceButton Choice(string[] items,int index,Action<int> onChange,double width=170)=>
+        new(items,index,onChange,width);
     void Add(UIElement item)=>Page.Children.Add(item);
     void Heading(string title)=>Add(new Border{Child=Txt(title,15,"Ink",true),Margin=new(1,10,0,12)});
     void Hint(string message,bool warning=false)=>Add(Card(Txt(message,13,warning?"Warn":"Mint"),warning?"WarnBg":"Tint",13));
@@ -211,13 +209,13 @@ public partial class MainWindow : Window
         UpdateSelector();
         var pos=Scroll.VerticalOffset;
         Nav.Children.Clear();Lower.Children.Clear();Page.Children.Clear();Pinned.Children.Clear();
-        TitleText.Text=titles[Array.IndexOf(pages,page)];
+        TitleText.Text=ScriptMode && page=="概览"?"脚本 / 跑图预设":titles[Array.IndexOf(pages,page)];
         for(int i=0;i<pages.Length;i++)
         {
             var key=pages[i];bool active=key==page;
             if(i is 1 or 7)Nav.Children.Add(new Border{Margin=new(13,11,0,5),Child=Txt(i==1?"游戏设置":"管理工具",11,"Muted",true)});
             var b=Btn("",()=>Go(key));
-            b.Content=Row(Icon(icons[i],18,active?"Mint":"Muted"),Txt("    "+(i==0?"概览":titles[i]),13,active?"Mint":"Ink",active));
+            b.Content=Row(Icon(icons[i],18,active?"Mint":"Muted"),Txt("    "+(i==0?(ScriptMode?"脚本编辑":"概览"):titles[i]),13,active?"Mint":"Ink",active));
             b.Padding=new(12,7,12,7);b.MinHeight=37;b.Margin=new(0,1,0,1);
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.Background=active?B("Tint"):Brushes.Transparent;
@@ -225,13 +223,25 @@ public partial class MainWindow : Window
         }
         if(demo)Hint("演示模式    ·    本窗口只操作独立样例，关闭窗口即可退出演示。");
         if(Active.Count==0 && page!="设置")Empty();
+        else if(ScriptDirty && page is not ("概览" or "原文" or "检查" or "备份" or "设置"))
+        {
+            Hint("脚本草稿尚未保存。请先保存或撤销，再编辑其他设置。",true);
+            Add(Btn("返回脚本编辑",()=>Go("概览")));
+        }
         else
         {
             if(page is "键位" or "准星" or "鼠标" or "声音" or "画面" or "其他" && Active.All(f=>!f.CanWrite))
                 Hint("当前来源只读或存在语法异常。可在「冲突与兼容检查」中查看原因。",true);
             switch(page)
             {
-                case "概览":Overview();break;
+                case "概览":
+                    if(ScriptMode)ScriptPage();
+                    else
+                    {
+                        if(ScriptFile!=null)Add(Card(Pair(Txt("此 CFG 也支持逐行和文本编辑",13,"Muted"),Btn("切换为脚本 / 跑图预设",()=>SwitchView(1))),"Card",10));
+                        Overview();
+                    }
+                    break;
                 case "键位":Keys();break;
                 case "准星":Crosshair();break;
                 case "检查":Checks();break;
@@ -247,18 +257,18 @@ public partial class MainWindow : Window
     }
     void UpdateStatus()
     {
-        bool changed=draft.Count>0;
-        Status.Text=changed?$"已修改 {draft.Count} 项    ·    尚未写入文件": "未修改    ·    保存前将自动备份";
+        bool changed=draft.Count>0||ScriptDirty;
+        Status.Text=ScriptDirty?"脚本已修改    ·    尚未写入文件":changed?$"已修改 {draft.Count} 项    ·    尚未写入文件": "未修改    ·    保存前将自动备份";
         Status.Foreground=B(changed?"Mint":"Muted");
         SaveButton.IsEnabled=changed;Discard.Visibility=changed?Visibility.Visible:Visibility.Collapsed;
     }
-    ConfigFile? Target(string id)=>Active.FirstOrDefault(f=>f.Effective.ContainsKey(id))??Active.FirstOrDefault(f=>f.Supports(id));
+    ConfigFile? Target(string id)=>Active.FirstOrDefault(f=>f.Effective.ContainsKey(id))??Active.FirstOrDefault(f=>f.CanStage(id));
     string? Original(string id)=>Target(id)?.Effective.GetValueOrDefault(id)?.Value;
     string? Value(string id)=>draft.GetValueOrDefault(id)??Original(id);
     void Edit(string id,string value)
     {
-        if(Target(id)?.Supports(id)!=true)throw new InvalidOperationException("该来源不允许更改此项。");
-        if(Original(id) is string old && Catalog.Same(old,value))draft.Remove(id);
+        if(Target(id)?.CanStage(id)!=true)throw new InvalidOperationException("该来源不允许更改此项。");
+        if(Original(id) is string old && Bindings.Equal(id,old,value))draft.Remove(id);
         else draft[id]=value;
         UpdateStatus();
     }

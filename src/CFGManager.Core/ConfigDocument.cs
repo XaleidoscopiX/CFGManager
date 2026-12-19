@@ -79,6 +79,16 @@ public sealed class ConfigDocument
         return (TextFormat.Utf8, Utf8, 0);
     }
 
+    public byte[] ScriptBytes(string source)
+    {
+        if(!CanEdit||Format!=ConfigFormat.Commands)throw new InvalidOperationException("此配置不可编辑。");
+        byte[] data=[..original.AsSpan(0,prefixLength),..encoding!.GetBytes(source)];
+        if(data.Length>2_000_000)throw new InvalidOperationException("脚本超过 2 MB，未保存。");
+        var parsed=Parse(data,Format);
+        if(!parsed.CanEdit||parsed.Source!=source)throw new InvalidOperationException("请检查脚本引号、空字符和编码。未写入。");
+        return data;
+    }
+
     public byte[] ToBytes() => (byte[])original.Clone();
 
     // Use the occurrence index rather than a dictionary so duplicate assignments survive.
@@ -97,23 +107,45 @@ public sealed class ConfigDocument
 
     internal ConfigDocument Bind(int index, string action)
     {
-        if (!CanEdit || !Catalog.Actions.ContainsKey(action)) throw new InvalidOperationException("不支持此绑键。");
+        if (!CanEdit || !Bindings.Valid(action)) throw new InvalidOperationException("请使用单行绑键指令。");
         var entry = Entries[index];
-        return Replace(entry.Arguments[^1], action);
+        var first = entry.Arguments[Format==ConfigFormat.Commands?1:0];
+        var last = entry.Arguments[^1];
+        int start=first.Offset-(first.Quoted?1:0), end=last.Offset+last.Text.Length+(last.Quoted?1:0);
+        string replacement="\""+Bindings.Escape(action)+"\"";
+        bool clear=action==Bindings.Clear && Format==ConfigFormat.Commands;
+        if(clear)
+        {
+            start=entry.Name.Offset-(entry.Name.Quoted?1:0);
+            replacement="unbind \""+entry.Arguments[0].Text+"\"";
+        }
+        var text=Source[..start]+replacement+Source[end..];
+        var next=new ConfigDocument([..original.AsSpan(0,prefixLength),..encoding!.GetBytes(text)],Format);
+        if(!next.CanEdit || next.Entries.Count!=Entries.Count ||
+           (!clear && next.Entries[index].Arguments[^1].Text!=Bindings.Escape(action)))
+            throw new InvalidOperationException("绑键引号校验失败，原文未改动。");
+        return next;
     }
 
     internal ConfigDocument Insert(string key, string value, string group)
     {
-        if (!CanEdit || !(group=="bindings" ? Catalog.SafeKey(key) && Catalog.Actions.ContainsKey(value) :
+        if (!CanEdit || !(group=="bindings" ? Catalog.SafeKey(key) && Bindings.Valid(value) :
             Catalog.Fields.ContainsKey(Catalog.Normalize(key)) && IsScalar(value)))
             throw new InvalidOperationException("无法安全添加该设置。");
         string nl = Source.Contains("\r\n") ? "\r\n" : Source.Contains('\r') ? "\r" : "\n";
+        if(group=="bindings")value=Bindings.Escape(value);
         string text;
         if (Format == ConfigFormat.Commands)
         {
             string prefix = Source.Length == 0 || Source[^1] is '\r' or '\n' ? "" : nl;
             string cmd = group == "bindings" ? $"bind \"{key}\"" : key;
             text = Source + prefix + cmd + " \"" + value + "\"" + nl;
+        }
+        else if(group=="bindings" && !Entries.Any(e=>e.Scope.LastOrDefault()==group))
+        {
+            int at=Parser.EmptyBlock(Source,group);
+            if(at<0)throw new InvalidOperationException("未找到键位分组。");
+            text=Source.Insert(at,nl+$"\t\t\"{key}\"\t\t\"{value}\""+nl);
         }
         else
         {

@@ -54,6 +54,7 @@ internal sealed class Preferences
     public Library Library {get;set;}=new();
     public Dictionary<string,string> Notes {get;set;}=[];
     public string Theme {get;set;}="深色";
+    public Dictionary<string,int> ScriptViews {get;set;}=[];
     public List<Script> Scripts {get;set;}=[];
     public Dictionary<string,string> Names {get;set;}=[];
     public static Preferences Load(string root)

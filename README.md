@@ -4,6 +4,11 @@
 
 ## 当前能力
 
+- 自定义 CFG 可按内容或偏好进入脚本视图，逐行编辑、切换注释、检查直接引用、添加练习指令、编辑全文。编辑器不执行脚本。
+- 准星支持当前显示器和游戏分辨率、拉伸或黑边、逐屏 DPI 补偿。参考 [Valve 准星更新](https://www.counter-strike.net/newsentry/674006995886408819) 和 [CS2 参数表](https://raw.githubusercontent.com/SteamDatabase/GameTracking-CS2/master/DumpSource2/convars.txt)。旧版参数仅估算。
+
+- 键位页支持搜索、手动输入、复合动作摘要、同文件别名识别和逐键解绑。我的预设支持按类别对比粘贴的 CFG、分享码与六位选手的设置。
+
 - 工作区只保留主动选择的文件和账号组。支持按来源筛选本地候选、手动选文件或目录、Steam 昵称、备注、完整文件名和修改时间。移除只影响列表，不执行游戏命令。
 - 显示模式、抗锯齿、分辨率和刷新率按玩家习惯合并展示。缺失项和参考值分开显示，高级参数附谨慎修改提示，保存预览可核对原始字段。
 - 使用 .NET 10、WPF 与 WPF UI 实现深浅主题和高 DPI 缩放。可编辑键位、准星、鼠标、画面、声音、持枪及雷达常用项。支持分享码、跨账号预设、备份和还原。
@@ -12,7 +17,9 @@
 - 兼容词典位于 [Compatibility.json](src/CFGManager.Core/Compatibility.json)。已知旧参数会显示中文提示，禁止直接改写。未知指令默认保留。不会自动迁移、删除或执行脚本。
 - 修改以原始位置为准。保存前逐文件选择、校验、备份、替换并核对，批量失败时尝试回滚。若其他软件也修改了文件则中止覆盖，保留备份供检查。
 
-兼容提示覆盖部分历史参数及简单绑定。复杂绑键和 alias 的内部命令不展开，提示不能证明命令在特定游戏版本中的实际效果。当前解析仅针对配置常见语法，不解析 KeyValues 的条件表达式、文件包含或宏。分享码格式验证参考 [csgo-sharecode](https://github.com/akiver/csgo-sharecode) 的公开样例。
+兼容提示覆盖部分历史参数及简单绑定。复杂绑键仅作静态拆分，alias 不执行或递归展开，提示不能证明命令在特定游戏版本中的实际效果。当前解析仅针对配置常见语法，不解析 KeyValues 的条件表达式、文件包含或宏。分享码格式验证参考 [csgo-sharecode](https://github.com/akiver/csgo-sharecode) 的公开样例。
+
+指令参考 [SteamDB CS2 指令表](https://raw.githubusercontent.com/SteamDatabase/GameTracking-CS2/master/DumpSource2/commands.txt) 和 [Valve 绑定限制说明](https://store.steampowered.com/news/posts/?appids=730&enddate=1724103958&feed=steam_community_announcements)。选手数值来自 [ProSettings](https://prosettings.net/games/cs2/)，核对时间为 2026-12-19，来源链接和日期见预设页。
 
 ## 开发与验证
 

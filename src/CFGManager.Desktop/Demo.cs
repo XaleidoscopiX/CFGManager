@@ -29,6 +29,8 @@ internal static class Demo
         cross["cl_crosshaircolor_b"]="202";
         Create(Path.Combine(user,Workspace.Official[1]),Tree("convars",cross));
         Create(Path.Combine(user,Workspace.Official[0]),Tree("bindings",new(){
+            ["ESCAPE"]="cancelselect",["F3"]="autobuy",["F4"]="rebuy",["F10"]="cs_quit_prompt",
+            ["KP_2"]="buy vest; buy flashbang",["T"]="+spray_menu",["I"]="show_loadout_toggle",
             ["w"]="+forward",["a"]="+left",["s"]="+back",["d"]="+right",["SPACE"]="+jump",
             ["MOUSE1"]="+attack",["MOUSE2"]="+attack2",["MWHEELUP"]="invprev",["r"]="+reload",["q"]="lastinv",
             ["g"]="drop",["e"]="+use",["CTRL"]="+duck",["SHIFT"]="+sprint",["1"]="slot1",["2"]="slot2",["3"]="slot3"
@@ -53,7 +55,7 @@ internal static class Demo
             }
             """);
         Create(Path.Combine(folder,"config","localconfig.vdf"),"demo { apps { 730 { LaunchOptions \"+exec practice_demo\" } } }");
-        Create(Path.Combine(game,"practice_demo.cfg"),"// 模拟旧版设置\nbind SPACE +jump\nsensitivity 1.26\ncl_cmdrate 80\ncl_crosshairsize 3.5\n");
+        Create(Path.Combine(game,"practice_demo.cfg"),"// 模拟旧版设置\nsv_cheats 1\nsv_grenade_trajectory_prac_trailtime 6 // 秒\n//sv_showimpacts 1\nexec optional_demo\nbind SPACE +jump\nsensitivity 1.26\ncl_cmdrate 80\ncl_crosshairsize 3.5\n");
         Create(Path.Combine(game,"autoexec.cfg"),"// 启动脚本示例\nalias local_example \"echo ready; echo ok\"\n");
         Create(Path.Combine(game,"pwa_userconfig"+((0x01100001UL<<32)|42)+".cfg"),
             "volume 0.32\nsensitivity 1.3500\nunbindall\nbind SPACE +jump\nbind r +reload\n");

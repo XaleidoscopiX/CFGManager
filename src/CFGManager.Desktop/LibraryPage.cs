@@ -18,7 +18,7 @@ public partial class MainWindow
         var details=Txt(current==null?"尚未加入配置":current.Label+"   ·   "+current.Paths.Length+" 份",11,"Muted");
         Profiles.Content=Pair(Stack(title,details),Txt("⌄",16,"Mint"));
         Profiles.ToolTip=current==null?"打开工作区列表":string.Join("\n",current.Paths.Select(p=>p+"    "+LibraryItem.Timestamp(p)));
-        SourceTag.Text=current?.Label??"";
+        SourceTag.Text=(current?.Label??"")+(ScriptMode?" · 脚本 / 跑图":"");
     }
 
     FrameworkElement ItemSummary(LibraryItem item)
@@ -94,6 +94,13 @@ public partial class MainWindow
             panel.Children.Add(account);
         }
         panel.Children.Add(Txt("留空后恢复昵称或文件名，原文件不会被重命名。",12,"Muted"));
+        int view=prefs.ScriptViews.GetValueOrDefault(item.Key);
+        if(!item.Group && item.Paths[0].EndsWith(".cfg",StringComparison.OrdinalIgnoreCase))
+        {
+            panel.Children.Add(Line());
+            panel.Children.Add(Pair(Txt("打开方式 · 独立于启动和备份保护",13,"Muted"),
+                Choice(["自动识别","脚本 / 跑图预设","个人设置"],view,i=>view=i,200)));
+        }
         var role=item.Source;
         if(item.Source is Origin.Custom or Origin.Backup || item.Source==Origin.Startup &&
             prefs.Scripts.Any(s=>item.Contains(s.Path)&&s.Role==Origin.Startup))
@@ -104,9 +111,11 @@ public partial class MainWindow
                 Choice(["自定义配置","启动脚本","备份脚本"],Array.IndexOf(roles,role),i=>role=roles[i])));
         }
         if(!Dialog("设置备注",panel,"保存备注"))return;
+        bool switchView=view!=prefs.ScriptViews.GetValueOrDefault(item.Key);
+        if((role!=item.Source||switchView)&&!ConfirmLeave())return;
+        prefs.ScriptViews[item.Key]=view;
         if(role!=item.Source)
         {
-            if(!ConfirmLeave())return;
             var path=item.Paths[0];
             Library.Items[Library.Items.IndexOf(item)]=item with{Source=role};
             prefs.Scripts.RemoveAll(s=>item.Contains(s.Path));
@@ -120,7 +129,7 @@ public partial class MainWindow
             else prefs.Names.Remove(item.AccountId);
         }
         prefs.Save(root);
-        if(role!=item.Source)Scan();else Render(true);
+        if(switchView || role!=item.Source){page="概览";Scan();}else Render(true);
     }
 
     void ImportConfigurations(int initial=0)

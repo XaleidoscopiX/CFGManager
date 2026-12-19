@@ -11,6 +11,19 @@ internal static class Parser
         return format == ConfigFormat.Commands ? Commands(items) : KeyValues(items, issues);
     }
 
+    // Only a real, empty KeyValues block qualifies. Ignore commented or quoted block text.
+    internal static int EmptyBlock(string text,string group)
+    {
+        Item previous=default,before=default;
+        foreach(var token in Lex(text,ConfigFormat.KeyValues,[]))
+        {
+            if(token.Kind==Kind.Close && previous.Kind==Kind.Open && before.Kind==Kind.Word && before.Token.Text==group)
+                return previous.Token.Offset+1;
+            before=previous;previous=token;
+        }
+        return -1;
+    }
+
     private static IEnumerable<Item> Lex(string text, ConfigFormat format, List<Diagnostic> issues)
     {
         bool commands = format == ConfigFormat.Commands;

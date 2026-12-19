@@ -43,11 +43,12 @@ public sealed class WorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void UnknownSuffixAliasLegacyAndComplexBindsCannotBeChanged()
+    public void OnlyExplicitBindingEditsCanChangeComplexBinds()
     {
         var path=Make("sample.cfg","alias action \"echo yes;echo no\"\nbind K \"echo msg; action\"\ncl_crosshairsize 4\nunbindall\nbind U \"action\"\nvolume 0.650000");
         var file=new ConfigFile(path,Origin.Startup);
         Assert.True(file.ClearsKeys);
+        Assert.True(file.CanStage("bind:U"));
         Assert.False(file.Supports("bind:K"));
         Assert.False(file.Supports("bind:U"));
         Assert.False(file.Supports("cl_crosshairsize"));

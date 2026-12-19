@@ -26,7 +26,7 @@ public partial class MainWindow
         reset.IsEnabled=keys.Any(draft.ContainsKey);
         return reset;
     }
-    bool Supports(string id)=>Target(id)?.Supports(id)==true;
+    bool Supports(string id)=>Target(id)?.CanStage(id)==true;
     static void Append(StackPanel group,UIElement row)
     {
         if(group.Children.Count>0)group.Children.Add(Line());

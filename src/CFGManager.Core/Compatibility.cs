@@ -58,8 +58,8 @@ internal static class Compatibility
 
         void CheckBinding(Token action)
         {
-            if (action.Text.Equals("<unbound>", StringComparison.OrdinalIgnoreCase))
-                issues.Add(new(Issue.UnboundMarker, action.Line, "发现待核实的未绑定标记，已原样保留。"));
+            if (action.Text.Equals("<unbound>", StringComparison.OrdinalIgnoreCase) && format==ConfigFormat.Commands)
+                issues.Add(new(Issue.UnboundMarker, action.Line, "此键已标记为未绑定。"));
             else if (Rules.TryGetValue(action.Text, out var rule))
                 issues.Add(new(rule.Code, action.Line, rule.Message));
         }

@@ -72,8 +72,8 @@ public partial class MainWindow
                 throw new Exception("workspace notes");
             Report("Account and file notes PASS");
             w.Go("画面");
-            var mode=Descendants(w.Page).OfType<ComboBox>().Single(x=>x.Tag as string=="setting.fullscreen");
-            if(mode.SelectedIndex!=0||mode.Items.Count!=3||w.draft.Count!=0)throw new Exception("mode mapping");
+            var mode=Descendants(w.Page).OfType<ChoiceButton>().Single(x=>x.Tag as string=="setting.fullscreen");
+            if(mode.SelectedIndex!=0||mode.Items.Length!=3||w.draft.Count!=0)throw new Exception("mode mapping");
             mode.SelectedIndex=1;
             if(w.draft.Count!=1||w.draft["setting.fullscreen"]!="0")throw new Exception("expected minimal mode diff");
             w.draft.Clear();
@@ -97,6 +97,67 @@ public partial class MainWindow
                 Report(id+" "+w.Page.Children.Count);
             }
             if(w.work.Files.Count!=7||w.Differences().Count()!=2)throw new Exception("source detection failed");
+            w.Go("键位");w.UpdateLayout();
+            var picker=Descendants(w.Page).OfType<ChoiceButton>().Single(x=>x.Tag as string=="bind-picker");
+            picker.Open();
+            var frameBox=(FrameworkElement)picker.Menu.Child;
+            frameBox.UpdateLayout();
+            if(!picker.Menu.IsOpen||picker.Menu.Placement!=System.Windows.Controls.Primitives.PlacementMode.Top||
+               picker.Menu.VerticalOffset>=0||frameBox.ActualHeight>260||w.draft.Count!=0)
+                throw new Exception("popup placement or opening selection");
+            Snap("picker",frameBox);
+            var search=Descendants(frameBox).OfType<TextBox>().First();
+            search.Text="buy flashbang";
+            _=Descendants(frameBox).OfType<Button>().Single(x=>x.Content is TextBlock t&&t.Text.Contains("buy flashbang"));
+            frameBox.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(frameBox)!,0,System.Windows.Input.Key.Escape){RoutedEvent=UIElement.PreviewKeyDownEvent});
+            if(picker.Menu.IsOpen||picker.SelectedIndex!=-1||w.draft.Count!=0)throw new Exception("popup cancel");
+            picker.Open();picker.Menu.Child.UpdateLayout();
+            Descendants(picker.Menu.Child).OfType<Button>().Single(x=>x.Content is TextBlock t&&t.Text.Contains("buy flashbang"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var edit=Descendants(w.Page).OfType<TextBox>().Single(x=>x.Tag as string=="bind-input");
+            if(edit.Text!="buy flashbang"||w.draft.Count!=0)throw new Exception("preset search");
+            edit.Text="say hi; slot7";
+            Descendants(w.Page).OfType<Button>().Single(x=>x.Content as string=="加入草稿").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.draft["bind:SPACE"]!=edit.Text)throw new Exception("manual bind");
+            var keyFile=w.Target("bind:SPACE")!;
+            w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var dialog=w.OwnedWindows.OfType<Window>().Single();dialog.UpdateLayout();
+                var checks=Descendants(dialog).OfType<CheckBox>().Where(c=>c.IsChecked==true).ToArray();
+                dialog.DialogResult=checks.Length==1 && checks[0].Content.ToString()!.Contains("keys");
+            }));
+            w.Review();
+            if(w.draft.Count>0||w.Value("bind:SPACE")!="say hi; slot7")throw new Exception("compound save");
+            keyFile=w.Target("bind:SPACE")!;
+            w.store.Commit([w.store.Restore(w.store.History(keyFile).Single())]);w.ReadProfile(true);
+            if(w.Value("bind:SPACE")!="+jump")throw new Exception("binding restore");
+            w.Go("预设");w.UpdateLayout();
+            var paste=Descendants(w.Page).OfType<TextBox>().Single(x=>x.Tag as string=="paste-cfg");
+            paste.Text="unbindall; volume 0.6; sensitivity 2.1; -novid +exec practice";
+            bool imported=false;
+            w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var dialog=w.OwnedWindows.OfType<Window>().Single();dialog.UpdateLayout();
+                Snap("compare",(FrameworkElement)dialog.Content);
+                var checks=Descendants(dialog).OfType<CheckBox>().Where(c=>c.Tag is string).ToArray();
+                if(!checks.Any(c=>c.Tag as string=="bind:SPACE")||checks.Any(c=>c.IsChecked==true))
+                {dialog.DialogResult=false;return;}
+                checks.Single(c=>c.Tag as string=="volume").IsChecked=true;
+                imported=true;dialog.DialogResult=true;
+            }));
+            Descendants(w.Page).OfType<Button>().Single(x=>x.Content as string=="解析并对比").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!imported||w.draft.Count!=1||w.draft["volume"]!="0.6")throw new Exception("paste selection");
+            w.draft.Clear();
+            w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var dialog=w.OwnedWindows.OfType<Window>().Single();dialog.UpdateLayout();
+                var select=Descendants(dialog).OfType<Button>().First(b=>b.Content as string=="全选");
+                select.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                dialog.DialogResult=true;
+            }));
+            Descendants(w.Page).OfType<Button>().First(x=>x.Content as string=="对比设置").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.draft.Count==0||w.draft.Keys.Any(k=>Catalog.Fields[k].Category!="准星"))throw new Exception("pro category");
+            w.draft.Clear();
+            Report("Player category, compound save and restore PASS");
+            Report("Popup placement, Escape, search, manual binding, selective paste PASS");
             w.prefs.Theme="浅色";w.Theme();w.Width=930;w.Height=650;w.Go("概览");Snap("light");
             w.Go("键位");Snap("small");
             w.Go("鼠标");
@@ -126,6 +187,53 @@ public partial class MainWindow
             w.ReadProfile(true);
             if(w.Value("sensitivity")!="1.35000000")throw new Exception("restore failed");
             w.Go("备份");Snap("restore");
+            w.Go("准星");w.UpdateLayout();
+            var menus=Descendants(w.Pinned).OfType<ChoiceButton>().ToArray();
+            menus[1].SelectedIndex=3;
+            Snap("stretch");
+            var canvas=Descendants(w.Pinned).OfType<Canvas>().Single();
+            var stretch=(ScaleTransform)canvas.RenderTransform;
+            if(Math.Abs(stretch.ScaleX/stretch.ScaleY-4d/3)>0.0001)throw new Exception("stretch");
+            menus[2].SelectedIndex=1;
+            Snap("fit");
+            var fit=(ScaleTransform)Descendants(w.Pinned).OfType<Canvas>().Single().RenderTransform;
+            if(fit.ScaleX!=fit.ScaleY||w.draft.Count!=0)throw new Exception("fit");
+            Report("Screen scaling PASS");
+            w.SelectItem(w.Library.Items.Single(i=>i.Paths[0].EndsWith("practice_demo.cfg")));
+            if(!w.ScriptMode || w.ScriptDirty || w.script==null)throw new Exception("script detection");
+            Snap("script");
+            var before=w.ScriptFile!.Original.ToBytes();
+            void Click(string name)
+            {
+                Descendants(w.Page).OfType<Button>().First(x=>x.Content as string==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                w.UpdateLayout();
+            }
+            Click("启用");
+            if(!w.ScriptDirty || !w.SaveButton.IsEnabled)throw new Exception("script toggle");
+            Click("文本编辑");
+            var editor=Descendants(w.Page).OfType<TextBox>().Single(x=>x.Tag as string=="script-text");
+            editor.AppendText("echo smoke-test");
+            Click("逐行编辑");
+            w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var dialog=w.OwnedWindows.OfType<Window>().Single();dialog.UpdateLayout();
+                Descendants(dialog).OfType<CheckBox>().First(c=>c.Content is TextBlock t&&t.Text.Contains("bot_kick")).IsChecked=true;
+                dialog.DialogResult=true;
+            }));
+            Click("＋ 练习指令");
+            if(!w.script.ToString().Contains("bot_kick"))throw new Exception("script panel");
+            w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var dialog=w.OwnedWindows.OfType<Window>().Single();dialog.UpdateLayout();
+                var box=Descendants(dialog).OfType<CheckBox>().Single();
+                if(box.IsChecked==true){dialog.DialogResult=false;return;}
+                box.IsChecked=true;dialog.DialogResult=true;
+            }));
+            w.Review();
+            var changed=w.ScriptFile!;
+            if(w.ScriptDirty||!changed.Original.Source.Contains("echo smoke-test")||changed.Original.Source.Contains("//sv_showimpacts"))
+                throw new Exception("script save");
+            w.store.Commit([w.store.Restore(w.store.History(changed).Single())]);w.ReadProfile();
+            if(!before.SequenceEqual(w.ScriptFile!.Original.ToBytes()))throw new Exception("script restore");
+            Report("Script toggle, manual, panel, protected save, restore PASS");
             w.SelectItem(w.Library.Items.First(x=>x.Source==Origin.Platform));
             if(w.Active.Count!=1||w.Active[0].Origin!=Origin.Platform)throw new Exception("source selection");
             foreach(var id in w.pages){w.Go(id);w.UpdateLayout();}

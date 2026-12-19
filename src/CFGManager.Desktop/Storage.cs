@@ -27,6 +27,7 @@ public partial class MainWindow
 
     void Review()
     {
+        if(ScriptDirty){ReviewScript();return;}
         if(draft.Count==0)return;
         var body=Stack(Txt("确认要写入的文件",20,"Ink",true,6),
             Txt("只写入勾选的文件。请先退出游戏与平台，等 Steam 同步完成。保存前会为每个文件创建独立备份。",13,"Muted",false,14));
@@ -36,8 +37,9 @@ public partial class MainWindow
         foreach(var f in work.Files.OrderByDescending(Active.Contains))
         {
             bool primary=Active.Contains(f);
+            if(!primary && f.Origin==Origin.Custom && IsScript(f))continue;
             var map=draft.Where(p=>(primary?Target(p.Key)==f:f.Effective.ContainsKey(p.Key))
-                && !Catalog.Same(f.Effective.GetValueOrDefault(p.Key)?.Value??"",p.Value)).ToDictionary();
+                && !Bindings.Equal(p.Key,f.Effective.GetValueOrDefault(p.Key)?.Value??"",p.Value)).ToDictionary();
             // Keep a composite choice intact when another file starts from a different pair.
             if(!primary)
             foreach(var keys in VideoOptions.Pairs)
@@ -52,7 +54,7 @@ public partial class MainWindow
                     if(!Catalog.Same(f.Effective[key].Value,Value(key)!))map[key]=Value(key)!;
             }
             if(map.Count==0)continue;
-            bool allowed=f.CanWrite && map.Keys.All(f.Supports);
+            bool allowed=f.CanWrite && map.Keys.All(f.CanStage);
             string note=!allowed?"   ·   只读或含受保护的项":f.Protected?"   ·   脚本，默认不修改":!primary?"   ·   可选同步":"";
             var check=new CheckBox{Content=Display(f)+note,IsChecked=primary&&!f.Protected&&allowed,IsEnabled=allowed,Foreground=B("Ink")};
             var box=Stack(check,Txt(f.Path,11,"Muted"),Line());
@@ -67,18 +69,20 @@ public partial class MainWindow
                 box.Children.Add(Txt("显示模式    "+Mode(false)+"  →  "+Mode(true),14,"Mint",true,7));
             }
             var actual=Stack();
-            var after=allowed?f.Apply(map):null;
+            var after=allowed?f.Apply(map,manualBindings:true):null;
             foreach(var (id,val) in map)
             {
                 var old=f.Effective.GetValueOrDefault(id);
                 string written=old?.Raw??(id.StartsWith("bind:")?id[5..]:f.Original.Format==ConfigFormat.Commands?id:Catalog.StorageName(id));
                 box.Children.Add(Pair(Txt(written+(old!=null?$"   ·   行 {old.Line}":"   ·   新增"),13,"Muted"),
-                    Txt((old==null?Missing:Brief(old.Value))+"    →    "+val,13,allowed?"Mint":"Warn",true)));
+                    Txt((old==null?Missing:Brief(old.Value))+"    →    "+(val==Bindings.Clear?"解绑":Brief(val)),13,allowed?"Mint":"Warn",true)));
+                if(id.StartsWith("bind:") && Bindings.Warning(val) is {Length:>0} warning)
+                    box.Children.Add(Txt(warning,12,"Warn"));
                 if(after==null)continue;
                 var entry=after.Entries.LastOrDefault(e=>id.StartsWith("bind:")&&after.Format==ConfigFormat.Commands?
-                    e.Name.Text.Equals("bind",StringComparison.OrdinalIgnoreCase) && e.Arguments.Count==2 &&
-                    e.Arguments[0].Text.Equals(written,StringComparison.OrdinalIgnoreCase):
-                    e.Name.Text.Equals(written,StringComparison.OrdinalIgnoreCase)&&e.Arguments.Count==1);
+                    e.Name.Text.Equals(val==Bindings.Clear?"unbind":"bind",StringComparison.OrdinalIgnoreCase) && e.Arguments.Count>=1 &&
+                    Bindings.Decode(e.Arguments[0].Text).Equals(written,StringComparison.OrdinalIgnoreCase):
+                    (id.StartsWith("bind:")?Bindings.Decode(e.Name.Text):e.Name.Text).Equals(written,StringComparison.OrdinalIgnoreCase)&&e.Arguments.Count==1);
                 if(entry==null)continue;
                 static string Slice(ConfigDocument doc,Entry e)
                 {
@@ -95,13 +99,13 @@ public partial class MainWindow
         if(!Dialog("预览更改",body,"备份并写入"))return;
         var selected=choices.Where(c=>c.Check.IsChecked==true && c.Check.IsEnabled).ToArray();
         if(selected.Length==0){Info("未选择任何文件，没有写入。");return;}
-        var plans=selected.Select(c=>new WritePlan(c.File,c.File.Apply(c.Values).ToBytes())).ToArray();
+        var plans=selected.Select(c=>new WritePlan(c.File,c.File.Apply(c.Values,manualBindings:true).ToBytes())).ToArray();
         if(!demo && Catalog.Number(Value("setting.fullscreen"))!=0 && selected.Any(s=>s.Values.Keys.Any(k=>k.StartsWith("setting.defaultres")||k.StartsWith("setting.refreshrate"))))
             CheckDisplays();
         var left=draft.Where(p=>!selected.Any(c=>c.File==Target(p.Key)&&c.Values.ContainsKey(p.Key))).ToArray();
         store.Commit(plans);
         ReadProfile(true);
-        foreach(var (k,v) in left)if(Target(k)?.Supports(k)==true)draft[k]=v;
+        foreach(var (k,v) in left)if(Target(k)?.CanStage(k)==true)draft[k]=v;
         Render(true);
         Info($"已备份并保存 {plans.Length} 个文件。"+(draft.Count>0?"未勾选的主要修改仍保留在草稿中。":"可以在「备份与还原」里恢复。"));
     }
@@ -185,7 +189,7 @@ public partial class MainWindow
                 Catalog.Fields.TryGetValue(id,out var meta) && meta.Valid(value) &&
                 (value.All(c=>"0123456789+-.eE".Contains(c))||value is "true" or "false"));
             if(!safe || Target(id)?.Supports(id)!=true){skipped++;continue;}
-            if(Value(id) is string current && Catalog.Same(current,value!))continue;
+
             map[id]=value!;
         }
         foreach(var pair in VideoOptions.Pairs)
@@ -197,20 +201,12 @@ public partial class MainWindow
                (pair!=VideoOptions.SampleKeys || VideoOptions.SampleIndex(Candidate(pair[0]),Candidate(pair[1]))>=0))continue;
             foreach(var key in pair)if(map.Remove(key))skipped++;
         }
-        if(map.Count==0){Info($"没有需要更改的项目。已跳过 {skipped} 项不支持或受保护的设置。");return;}
-        var body=Stack(Txt($"将 {map.Count} 项加入草稿，跳过 {skipped} 项。",16,"Ink",true,12),
-            Txt("确认后仍需预览保存才会写入文件。",13,"Muted",false,12));
-        foreach(var (id,value) in map)
-            body.Children.Add(Pair(Txt(id,13,"Muted",false,6),Txt((Value(id)??"新增")+"   →   "+value,13,"Mint",true)));
-        if(Dialog(title,body,"加入草稿"))
-        {
-            foreach(var (id,value) in map)Edit(id,value);
-            Render();
-        }
+        CompareImport(title,map,skipped==0?[]:[$"跳过 {skipped} 项不支持的设置。"]);
     }
 
     void Presets()
     {
+        ImportTools();
         Hint("保存当前来源中支持的设置与草稿。跳过显卡、设备编号、复杂绑键和未知命令。");
         var name=new TextBox{Text="我的配置 "+DateTime.Now.ToString("MMdd-HHmm"),MaxLength=48};
         Add(Card(Pair(name,Btn("新建预设",()=>{
@@ -218,7 +214,7 @@ public partial class MainWindow
             if(title.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || title.Length==0 || title.EndsWith('.'))throw new ArgumentException("请输入有效的预设名。");
             var path=Path.Combine(PresetDir,title+".json");
             var map=Active.SelectMany(f=>f.Effective.Values).Where(f=>f.Editable).Select(f=>f.Id)
-                .Concat(draft.Keys).Distinct().ToDictionary(id=>id,id=>Value(id));
+                .Concat(draft.Keys).Distinct().Where(id=>!id.StartsWith("bind:")||Catalog.Actions.ContainsKey(Value(id)??"")).ToDictionary(id=>id,id=>Value(id));
             if(map.Count==0){Info("当前来源没有可保存的项目。");return;}
             if(File.Exists(path)&&!Ask("同名预设已存在，确定替换吗？"))return;
             File.WriteAllText(path+".tmp",JsonSerializer.Serialize(map,new JsonSerializerOptions{WriteIndented=true}));

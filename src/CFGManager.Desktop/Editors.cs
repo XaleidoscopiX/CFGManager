@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     void Keys()
     {
-        Hint("点选键帽，再选择动作。浅绿色表示已绑定，复杂命令和旧指令保留原样。");
+        Hint("选择键帽后可搜索动作或编辑指令。按 Enter 加入草稿，保存前可复核原文。");
         string[][] rows=[
           ["ESCAPE","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"],
           ["\u0060","1","2","3","4","5","6","7","8","9","0","-","=","BACKSPACE"],
@@ -34,36 +34,61 @@ public partial class MainWindow
                 grid.ColumnDefinitions.Add(new(){Width=new(width,GridUnitType.Star)});
                 var id="bind:"+k;
                 var val=Value(id);
+                bool bound=val is not (null or "" or Bindings.Clear);
                 var keycap=Btn("",()=>{selectedKey=k;Render(true);});
                 keycap.Margin=new(2,0,2,0);keycap.Padding=new(1);keycap.Height=44;
-                keycap.Background=B(k==selectedKey?"Solid":val!=null?"Tint":"Input");
+                keycap.Background=B(k==selectedKey?"Solid":bound?"Tint":"Input");
                 var label=k switch{"ESCAPE"=>"Esc","BACKSPACE"=>"←","CAPSLOCK"=>"Caps","LEFTARROW"=>"←",
                     "UPARROW"=>"↑","DOWNARROW"=>"↓","RIGHTARROW"=>"→","MWHEELUP"=>"滚轮上","MWHEELDOWN"=>"滚轮下",_=>k};
-                var glyph=Txt(label,12,k==selectedKey?"Base":val!=null?"Mint":"Muted",true);
+                var glyph=Txt(label,12,k==selectedKey?"Base":bound?"Mint":"Muted",true);
                 glyph.TextAlignment=TextAlignment.Center;
-                var act=Txt(val==null?"":Catalog.Actions.GetValueOrDefault(val,"自定义"),10,k==selectedKey?"Base":"Ink");
+                var act=Txt(val==null?"":Bindings.Describe(val,Target(id)?.Original),10,k==selectedKey?"Base":"Ink");
                 act.TextAlignment=TextAlignment.Center;act.TextWrapping=TextWrapping.NoWrap;act.TextTrimming=TextTrimming.CharacterEllipsis;
                 if(k==selectedKey)glyph.Foreground=act.Foreground=Paint("#0D2822");
-                keycap.Content=Stack(glyph,act);keycap.ToolTip=k+"   "+(val==null?"该项目未设置":Brief(val));
+                keycap.Content=Stack(glyph,act);keycap.ToolTip=k+"   "+(val==null?Missing:Bindings.Describe(val,Target(id)?.Original)+"\n"+val);
                 Grid.SetColumn(keycap,i);grid.Children.Add(keycap);
             }
             keyboard.Children.Add(grid);
         }
         Add(Card(keyboard,"Card",10));
-        var allKeys=rows.SelectMany(r=>r).Concat(Active.SelectMany(f=>f.Items).Where(f=>f.Binding).Select(f=>f.Id[5..])).Distinct().ToArray();
+        var extras=Enumerable.Range(0,10).Select(i=>"KP_"+i).Concat(["INS","DEL","HOME","END","PGUP","PGDN","PAUSE","NUMLOCK","KP_ENTER","KP_PLUS","KP_MINUS","KP_MULTIPLY","KP_DIVIDE","KP_DEL"]);
+        var allKeys=rows.SelectMany(r=>r).Concat(extras).Concat(draft.Keys.Where(k=>k.StartsWith("bind:")).Select(k=>k[5..])).Concat(Active.SelectMany(f=>f.Items).Where(f=>f.Binding).Select(f=>f.Id[5..])).Distinct().ToArray();
         var key="bind:"+selectedKey;
         string? action=Value(key);
+        var file=Target(key);
+        bool allowed=file?.CanStage(key)==true;
         var actions=Catalog.Actions.Keys.ToArray();
-        var picker=Choice(actions.Select(a=>Catalog.Actions[a]+"    "+a).ToArray(),Array.FindIndex(actions,a=>a.Equals(action,StringComparison.OrdinalIgnoreCase)),
-            i=>Run(()=>{Edit(key,actions[i]);Render(true);}),225);
-        picker.IsEnabled=Target(key)?.Supports(key)==true;
-        var options=Row(Choice(allKeys,Array.IndexOf(allKeys,selectedKey),i=>{selectedKey=allKeys[i];Render(true);},135),
-            Txt("     →     ",14,"Muted"),picker);
-        if(draft.ContainsKey(key)){options.Children.Add(Txt("    "));options.Children.Add(Btn("复原",()=>{draft.Remove(key);Render(true);}));}
-        var desc=picker.IsEnabled? "当前动作    "+(action??"该项目未设置，可选择动作新增"):
-            "此项为自定义命令、受保护的绑定，或当前来源无法新增。";
-        Add(Card(Stack(options,Line(),Txt(desc,13,"Muted"))));
-        if(action!=null)
+        var command=new Wpf.Ui.Controls.TextBox{Text=action==Bindings.Clear?"":action??"",MaxLength=4096,
+            Tag="bind-input",IsReadOnly=!allowed,PlaceholderText="输入动作，例如 buy vest; buy flashbang"};
+        var tip=Txt("",12,"Warn");
+        void UpdateTip()
+        {
+            var text=command.Text.Trim();
+            string warning=Bindings.Warning(text);
+            tip.Text=!allowed?"当前文件只读或不支持此键。":text==""?(action==Bindings.Clear?"已解绑":"请输入动作，或点击解绑"):
+                Bindings.Describe(text,file?.Original)+(warning.Length>0?"   ·   "+warning:"");
+            tip.Foreground=B(warning.Length>0?"Warn":"Muted");
+        }
+        command.TextChanged+=(_,_)=>UpdateTip();
+        UpdateTip();
+        void Stage(string value)
+        {
+            if(!Bindings.Valid(value))throw new ArgumentException("请输入一行指令，清空绑定请使用「解绑」。");
+            if(value==Bindings.Clear && Original(key)==null)draft.Remove(key);
+            else Edit(key,value);
+            Render(true);
+        }
+        command.KeyDown+=(_,e)=>{if(e.Key==Key.Enter && allowed){e.Handled=true;Run(()=>Stage(command.Text.Trim()));}};
+        var picker=new ChoiceButton(actions.Select(a=>Catalog.Actions[a]+"    "+a).ToArray(),-1,
+            i=>{command.Text=actions[i];command.Focus();},160,"搜索预设动作"){IsEnabled=allowed,Tag="bind-picker"};
+        var clear=Btn("解绑",()=>Stage(Bindings.Clear));
+        clear.IsEnabled=allowed&&action!=null&&action!=Bindings.Clear;
+        var apply=Btn("加入草稿",()=>Stage(command.Text.Trim()),true);
+        apply.IsEnabled=allowed;
+        var options=Row(Choice(allKeys,Array.IndexOf(allKeys,selectedKey),i=>{selectedKey=allKeys[i];Render(true);},132),
+            Txt("   →   ",14,"Muted"),picker,Txt("   "),clear,Txt("   "),Reset(key));
+        Add(Card(Stack(options,Line(),Pair(command,apply),Txt("",5),tip)));
+        if(action!=null && action!=Bindings.Clear)
         {
             var other=allKeys.Where(k=>k!=selectedKey && Value("bind:"+k)==action);
             if(other.Any())Hint("相同动作还绑定到 "+string.Join("、",other)+"。同一动作可绑定多个键。",true);
@@ -75,8 +100,8 @@ public partial class MainWindow
             var wrap=new WrapPanel();
             foreach(var f in more)
             {
-                var b=Btn(f.Raw+" · "+Friendly(Value(f.Id)!),()=>{selectedKey=f.Id[5..];Render();});
-                b.Margin=new(0,0,7,7);wrap.Children.Add(b);
+                var b=Btn(f.Raw+" · "+Brief(Bindings.Describe(Value(f.Id)!,Target(f.Id)?.Original)),()=>{selectedKey=f.Id[5..];Render(true);});
+                b.ToolTip=Value(f.Id);b.Margin=new(0,0,7,7);wrap.Children.Add(b);
             }
             Add(wrap);
         }
@@ -88,7 +113,11 @@ public partial class MainWindow
     int backdrop;
     Border Preview(int height)
     {
-        int w=Dimension("setting.defaultres",1920), h=Dimension("setting.defaultresheight",1080);
+        bool full=height>150;
+        var desktop=Resolution(full?screenChoice:0,MonitorSize());
+        var gameRes=Resolution(full?gameChoice:0,GameSize());
+        int w=gameRes.W,h=gameRes.H;
+        bool fill=full && stretch;
         var scene=new Grid{Height=height,ClipToBounds=true};
         string[] sky=["#233F53","#C8D8E1","#1B2025"], ground=["#131F2D","#958578","#1B2025"];
         var colors=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(sky[backdrop]),(Color)ColorConverter.ConvertFromString(ground[backdrop]),90);
@@ -98,32 +127,59 @@ public partial class MainWindow
             scene.Children.Add(new Border{Height=1,Margin=new(0,i*48,0,0),Background=Brushes.White,Opacity=.055,VerticalAlignment=VerticalAlignment.Center});
             scene.Children.Add(new Border{Width=1,Margin=new(i*48,0,0,0),Background=Brushes.White,Opacity=.055,HorizontalAlignment=HorizontalAlignment.Center});
         }
-        if(!Active.Any(f=>f.Items.Any(x=>x.Id.StartsWith("cl_crosshair"))))
+        if(!draft.Keys.Any(k=>k.StartsWith("cl_crosshair")) && !Active.Any(f=>f.Items.Any(x=>x.Id.StartsWith("cl_crosshair"))))
         { var msg=Txt("此来源没有准星参数",13,"Muted");msg.HorizontalAlignment=HorizontalAlignment.Center;scene.Children.Add(msg);return host; }
-        var defaults=CrosshairCode.Defaults(h);
+        var defaults=CrosshairCode.Defaults();
         double V(string name,double fallback=0)
         {
             var id="cl_crosshair"+name;
             return Math.Clamp((double)(Catalog.Number(Value(id)??defaults.GetValueOrDefault(id))??(decimal)fallback),-4000,65535);
         }
-        bool old=Value("cl_crosshair_length")==null && Value("cl_crosshairsize")!=null;
-        double scale=(height>150?3:2)*h/Math.Max(240,V("_screen_height"));
-        double length=Math.Clamp((old?V("size")*2:V("_length"))*scale,0,200);
-        double width=Math.Clamp((old?V("thickness")*2:V("_thickness"))*scale,0,64);
-        double gap=Math.Clamp((old?V("gap")+3:V("_gap")/2)*scale,-140,140);
+        bool Legacy(string now,string before)=>Value("cl_crosshair"+now)==null && Value("cl_crosshair"+before)!=null;
+        bool ol=Legacy("_length","size"),ot=Legacy("_thickness","thickness"),og=Legacy("_gap","gap");
+        bool old=ol||ot||og;
+        var layout=CrosshairScale.Compute(desktop.W,desktop.H,w,h,fill,V("_screen_height"),
+            V(ol?"size":"_length"),V(ot?"thickness":"_thickness"),V(og?"gap":"_gap"),ol,ot,og);
+        var dpi=VisualTreeHelper.GetDpi(this);
+        var transform=layout.Transform(dpi.DpiScaleX,dpi.DpiScaleY,full?previewZoom:2);
+        double length=layout.Length,width=layout.Thickness,gap=layout.Gap;
         int style=(int)V("style");
         byte C(string field)=>(byte)Math.Clamp(V(field,field=="alpha"?255:0),0,255);
-        var ink=new SolidColorBrush(Color.FromArgb(C(old?"alpha":"color_a"),C("color_r"),C("color_g"),C("color_b")));
+        var ink=new SolidColorBrush(Color.FromArgb(C(Legacy("color_a","alpha")?"alpha":"color_a"),C("color_r"),C("color_g"),C("color_b")));
+        if(old && Value("cl_crosshaircolor")!=null && Value("cl_crosshaircolor_a")==null)
+        {
+            var preset=(int)V("color");
+            var legacy=preset switch{0=>Colors.Red,1=>Colors.Lime,2=>Colors.Yellow,3=>Colors.Blue,4=>Colors.Cyan,_=>ink.Color};
+            legacy.A=V("usealpha",1)==0?(byte)255:ink.Color.A;ink.Color=legacy;
+        }
         var edge=new SolidColorBrush(Color.FromArgb(C("outline_a"),C("outline_r"),C("outline_g"),C("outline_b")));
         var canvas=new Canvas{Width=0,Height=0,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        canvas.UseLayoutRounding=false;
+        canvas.RenderTransform=new ScaleTransform(transform.X,transform.Y);
+        if(full && !fill)
+        {
+            // Bars illustrate viewport area, not a downscaled crosshair.
+            var picture=new Grid{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
+                Width=74,Height=74d*desktop.H/desktop.W,Background=Brushes.Black,Margin=new(9),ToolTip="屏幕内的游戏画面占比"};
+            picture.Children.Add(new Border{Background=Paint("#607990"),Width=picture.Width*w*layout.X/desktop.W,
+                Height=picture.Height*h*layout.Y/desktop.H});
+            scene.Children.Add(picture);
+        }
         scene.Children.Add(canvas);
         void Bar(double x,double y,double a,double b,bool ring=false)
         {
             if(a<=0||b<=0)return;
+            if(!ring && V("_drawoutline")>0)
+            {
+                double border=V("_drawoutline")==2?0.5:1;
+                var outline=new Rectangle{Width=a+2*border,Height=b+2*border,Fill=edge};
+                Canvas.SetLeft(outline,x-border);Canvas.SetTop(outline,y-border);
+                canvas.Children.Insert(0,outline);
+            }
             Shape shape=ring?new Ellipse():new Rectangle();
             shape.Width=a;shape.Height=b;
-            if(ring){shape.Stroke=ink;shape.StrokeThickness=Math.Min(width,a/2);}
-            else{shape.Fill=ink;if(V("_drawoutline")>0){shape.Stroke=edge;shape.StrokeThickness=1;}}
+            if(ring){shape.Stroke=ink;shape.StrokeThickness=Math.Min(width,Math.Min(a,b)/2);}
+            else shape.Fill=ink;
             Canvas.SetLeft(shape,x);Canvas.SetTop(shape,y);canvas.Children.Add(shape);
         }
         double radius=Math.Max(2,length+gap);
@@ -142,9 +198,13 @@ public partial class MainWindow
             if(V("_t")==0)Bar(-width/2,-gap-length,width,length);
             Bar(-width/2,gap,width,length);
         }
-        if(V("dot")>0||style==6){var dot=Math.Max(2,width);Bar(-dot/2,-dot/2,dot,dot);}
+        if(V("dot")>0||style==6){var dot=width;Bar(-dot/2,-dot/2,dot,dot);}
         int gcd=Gcd(w,h);
-        var label=Txt($"{w} × {h}   ·   {w/gcd}:{h/gcd}   ·   "+(old?"旧版示意":defaults.Keys.Any(k=>Value(k)==null)?"示意含参考值":"静态示意"),11);
+        string note=old?"旧版估算":defaults.Keys.Any(k=>Value(k)==null)?"含参考值":"静态";
+        string mode=fill?"拉伸":"黑边";
+        string line=full?$"显示器 {desktop.W}×{desktop.H}{(desktop.Fallback?"（参考）":"")} · 游戏 {w}×{h} ({w/gcd}:{h/gcd}){(gameRes.Fallback?"（参考）":"")} · {mode} · 横 {layout.X:0.##}× / 纵 {layout.Y:0.##}× · {note}":
+            $"{w} × {h} · {note} · 放大 2×";
+        var label=Txt(line,11);
         label.HorizontalAlignment=HorizontalAlignment.Center;label.VerticalAlignment=VerticalAlignment.Bottom;
         label.Foreground=Brushes.White;label.Margin=new(0,0,0,9);scene.Children.Add(label);
         return host;
@@ -155,6 +215,7 @@ public partial class MainWindow
         var slot=new Border{Child=Preview(174),Margin=new(0,0,0,10)};
         void Draw()=>slot.Child=Preview(174);
         Pinned.Children.Add(slot);
+        PreviewControls(Draw);
         var code=new Wpf.Ui.Controls.TextBox{PlaceholderText="在此粘贴 CS2 准星分享码",VerticalContentAlignment=VerticalAlignment.Center};
         var commands=Row(Btn("导入草稿",()=>{
             var map=CrosshairCode.Decode(code.Text);
@@ -174,7 +235,7 @@ public partial class MainWindow
                 .Select(x=>x.Raw+"  "+x.Value))+"。旧版单位不同，不自动转换。",true);
         }
         string[] rgb=["cl_crosshaircolor_r","cl_crosshaircolor_g","cl_crosshaircolor_b"];
-        if(rgb.All(k=>Target(k)?.Supports(k)==true))
+        if(rgb.All(k=>Target(k)?.CanStage(k)==true))
         {
             Heading("常用颜色");
             var chips=new WrapPanel();

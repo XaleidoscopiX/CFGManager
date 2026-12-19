@@ -31,6 +31,7 @@ public static class Catalog
         ["slot5"]="炸弹", ["slot6"]="手雷", ["slot7"]="闪光弹", ["slot8"]="烟雾弹",
         ["slot9"]="诱饵弹", ["slot10"]="燃烧弹", ["slot12"]="医疗针", ["toggleradarscale"]="切换雷达缩放"
     };
+    static Catalog()=>Bindings.Extend(Actions);
     private static readonly Dictionary<string,string> Mapping = new(StringComparer.OrdinalIgnoreCase)
     {
         ["fps_max_ui$2"]="fps_max_ui", ["hud_scaling$3"]="hud_scaling",
@@ -48,7 +49,7 @@ public static class Catalog
     public static bool Same(string a,string b) => string.Equals(a,b,StringComparison.OrdinalIgnoreCase)
         || (Number(a) is decimal x && Number(b) == x);
     public static bool SafeKey(string key) => key.Length is >0 and <=64 &&
-        key.All(c => char.IsAsciiLetterOrDigit(c) || "_.,/-=[]\\\u0060".Contains(c));
+        key.All(c => char.IsAsciiLetterOrDigit(c) || "_.,;'/-=[]\\\u0060".Contains(c));
 }
 
 public enum Origin { Official, Platform, Startup, Backup, Custom }
@@ -98,21 +99,30 @@ public sealed class ConfigFile
             }
             if(cfg && name.Equals("unbind",StringComparison.OrdinalIgnoreCase) && args.Count==1)
             {
-                Effective.Remove("bind:"+args[0].Text);
+                Effective.Remove("bind:"+Bindings.Decode(args[0].Text));
                 continue;
             }
             bool bind=cfg ? name.Equals("bind",StringComparison.OrdinalIgnoreCase) && args.Count>=2 : scope=="bindings";
             if(!bind && (args.Count!=1 || (!cfg && scope is not ("convars" or "video.cfg")))) continue;
             var raw=bind && cfg? args[0].Text : name;
+            if(bind && raw==@"\\")raw=@"\";
             var id=bind ? "bind:"+raw.ToUpperInvariant():Catalog.Normalize(raw);
             var val=bind && cfg ? string.Join(' ',args.Skip(1).Select(a=>a.Text)) : args[^1].Text;
-            bool safe=bind ? Catalog.Actions.ContainsKey(val) && (!cfg || args.Count==2)
+            if(bind)val=Bindings.Decode(val);
+            bool safe=bind ? Catalog.SafeKey(raw) && Catalog.Actions.ContainsKey(val) && (!cfg||args.Count==2)
                 : Catalog.Fields.ContainsKey(id) && Catalog.Number(val)!=null;
             var field=new Field(id,raw,val,i,e.Name.Line,safe);
             items.Add(field);
             Effective[id]=field;
         }
         Items=items;
+    }
+
+    public bool CanStage(string id)
+    {
+        if(!id.StartsWith("bind:"))return Supports(id);
+        if(!CanWrite || !Catalog.SafeKey(id[5..]))return false;
+        return Effective.ContainsKey(id)||Original.Format==ConfigFormat.Commands||Supports(id);
     }
 
     public bool Supports(string id)
@@ -124,7 +134,7 @@ public sealed class ConfigFile
                 : Catalog.Fields.ContainsKey(id) && !id.StartsWith("setting.");
         if(Origin!=Origin.Official) return false;
         if(id.StartsWith("bind:")) return Name=="cs2_user_keys_0_slot0.vcfg" && Catalog.SafeKey(id[5..])
-            && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="bindings");
+            && (Original.Entries.Any(e=>e.Scope.LastOrDefault()=="bindings")||Parser.EmptyBlock(Original.Source,"bindings")>=0);
         if(!Catalog.Fields.TryGetValue(id,out var meta))return false;
         if(id.StartsWith("setting."))return Name=="cs2_video.txt" && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="video.cfg");
         bool personal=meta.Category is "鼠标" or "准星" || id.StartsWith("viewmodel_") || id=="cl_prefer_lefthanded";
@@ -133,20 +143,21 @@ public sealed class ConfigFile
             && !Items.Any(e=>e.Raw.StartsWith(id+"$",StringComparison.OrdinalIgnoreCase));
     }
 
-    public ConfigDocument Apply(IReadOnlyDictionary<string,string> edits)
+    public ConfigDocument Apply(IReadOnlyDictionary<string,string> edits,bool manualBindings=false)
     {
         if(!CanWrite) throw new InvalidOperationException("文件受到保护或存在语法异常。");
         var doc=Original;
         foreach(var (id,value) in edits.OrderBy(p=>Effective.ContainsKey(p.Key)?0:1))
         {
             bool binding=id.StartsWith("bind:");
-            if(!Supports(id) || !(binding?Catalog.Actions.ContainsKey(value):Catalog.Fields[id].Valid(value))
+            if(!(manualBindings?CanStage(id):Supports(id)) || !(binding?(manualBindings?Bindings.Valid(value):Catalog.Actions.ContainsKey(value)):Catalog.Fields[id].Valid(value))
                 || (id=="setting.msaa_samples" && value is not ("0" or "2" or "4" or "8")))
                 throw new InvalidOperationException("无法安全修改 "+id);
+            if(binding && value==Bindings.Clear && !Effective.ContainsKey(id))continue;
             if(!Effective.TryGetValue(id,out var f))
                 doc=doc.Insert(binding?id[5..]:Original.Format==ConfigFormat.Commands?id:Catalog.StorageName(id),
                     value,binding?"bindings":id.StartsWith("setting.")?"video.cfg":"convars");
-            else if(!Catalog.Same(f.Value,value))
+            else if(!Bindings.Equal(id,f.Value,value))
                 doc=binding?doc.Bind(f.Index,value):doc.WithScalar(f.Index,value);
         }
         return doc;
