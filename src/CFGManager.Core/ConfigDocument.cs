@@ -104,7 +104,8 @@ public sealed class ConfigDocument
 
     internal ConfigDocument Insert(string key, string value, string group)
     {
-        if (!CanEdit || !Catalog.SafeKey(key) || !(group == "bindings" ? Catalog.Actions.ContainsKey(value) : IsScalar(value)))
+        if (!CanEdit || !(group=="bindings" ? Catalog.SafeKey(key) && Catalog.Actions.ContainsKey(value) :
+            Catalog.Fields.ContainsKey(Catalog.Normalize(key)) && IsScalar(value)))
             throw new InvalidOperationException("无法安全添加该设置。");
         string nl = Source.Contains("\r\n") ? "\r\n" : Source.Contains('\r') ? "\r" : "\n";
         string text;
@@ -120,7 +121,15 @@ public sealed class ConfigDocument
                 ?? throw new InvalidOperationException("未找到安全的写入分组。");
             var token = anchor.Arguments[0];
             int at = token.Offset + token.Text.Length + (token.Quoted ? 1 : 0);
-            text = Source.Insert(at, nl + $"\t\t\"{key}\"\t\t\"{value}\"" + nl);
+            // Keep a trailing comment attached to its original field.
+            int end=Source.IndexOfAny(['\r','\n'],at);
+            string tail=Source[at..(end<0?Source.Length:end)].TrimStart();
+            if(end>=0 && (tail.Length==0 || tail.StartsWith("//",StringComparison.Ordinal)))
+            {
+                int next=end+(Source.AsSpan(end).StartsWith("\r\n")?2:1);
+                text=Source.Insert(next,$"\t\t\"{key}\"\t\t\"{value}\""+nl);
+            }
+            else text = Source.Insert(at, nl + $"\t\t\"{key}\"\t\t\"{value}\"" + nl);
         }
         var doc = new ConfigDocument([.. original.AsSpan(0, prefixLength), .. encoding!.GetBytes(text)], Format);
         if (!doc.CanEdit || doc.Entries.Count != Entries.Count + 1)

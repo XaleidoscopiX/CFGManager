@@ -17,7 +17,7 @@ try {
     if($LASTEXITCODE){throw 'Portable publish failed'}
     $dist=(New-Item -ItemType Directory -Path dist -Force).FullName
     $exe=Join-Path $dist 'CFGManager.exe'
-    $zip=Join-Path $dist 'CFGManager-1.0.0-win-x64.zip'
+    $zip=Join-Path $dist 'CFGManager-1.1.0-win-x64.zip'
     $docs=Join-Path $dist '使用说明.txt'
     $notices=Join-Path $dist 'ThirdPartyNotices.txt'
     $desktop=Get-ChildItem '.tools\nuget\microsoft.windowsdesktop.app.runtime.win-x64' -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace CFGManager.Core;
 
-public record Parameter(string Category, string Title, decimal Min, decimal Max, decimal Step, string Tip, string[]? Choices)
+public record Parameter(string Category, string Title, decimal Min, decimal Max, decimal Step, string Tip, string[]? Choices, bool Advanced=false,string? Reference=null)
 {
     public bool Valid(string value) => Catalog.Number(value) is decimal v && v>=Min && v<=Max
         && (Step<1 || v==Math.Truncate(v)) && (value is not ("true" or "false") || Choices?.Length==2);
@@ -40,6 +40,7 @@ public static class Catalog
         ["snd_tensecondwarning_volume$4"]="snd_tensecondwarning_volume", ["snd_menumusic_volume$4"]="snd_menumusic_volume"
     };
     public static string Normalize(string name) => Mapping.GetValueOrDefault(name, name).ToLowerInvariant();
+    public static string StorageName(string id)=>Mapping.FirstOrDefault(p=>p.Value==id).Key??id;
     public static decimal? Number(string? value) => value switch {
         "true" => 1, "false" => 0,
         _ => decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null
@@ -118,11 +119,18 @@ public sealed class ConfigFile
     {
         if(!CanWrite) return false;
         if(Effective.TryGetValue(id,out var field)) return field.Editable;
+        if(Original.Format==ConfigFormat.Commands)
+            return id.StartsWith("bind:") ? Catalog.SafeKey(id[5..]) && !Items.Any(x=>x.Id==id)
+                : Catalog.Fields.ContainsKey(id) && !id.StartsWith("setting.");
         if(Origin!=Origin.Official) return false;
         if(id.StartsWith("bind:")) return Name=="cs2_user_keys_0_slot0.vcfg" && Catalog.SafeKey(id[5..])
             && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="bindings");
-        return Name=="cs2_user_convars_0_slot0.vcfg" && Catalog.Fields.GetValueOrDefault(id)?.Category=="准星"
-            && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="convars");
+        if(!Catalog.Fields.TryGetValue(id,out var meta))return false;
+        if(id.StartsWith("setting."))return Name=="cs2_video.txt" && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="video.cfg");
+        bool personal=meta.Category is "鼠标" or "准星" || id.StartsWith("viewmodel_") || id=="cl_prefer_lefthanded";
+        return Name==(personal?"cs2_user_convars_0_slot0.vcfg":"cs2_machine_convars.vcfg")
+            && Original.Entries.Any(e=>e.Scope.LastOrDefault()=="convars")
+            && !Items.Any(e=>e.Raw.StartsWith(id+"$",StringComparison.OrdinalIgnoreCase));
     }
 
     public ConfigDocument Apply(IReadOnlyDictionary<string,string> edits)
@@ -136,7 +144,8 @@ public sealed class ConfigFile
                 || (id=="setting.msaa_samples" && value is not ("0" or "2" or "4" or "8")))
                 throw new InvalidOperationException("无法安全修改 "+id);
             if(!Effective.TryGetValue(id,out var f))
-                doc=doc.Insert(binding?id[5..]:id,value,binding?"bindings":"convars");
+                doc=doc.Insert(binding?id[5..]:Original.Format==ConfigFormat.Commands?id:Catalog.StorageName(id),
+                    value,binding?"bindings":id.StartsWith("setting.")?"video.cfg":"convars");
             else if(!Catalog.Same(f.Value,value))
                 doc=binding?doc.Bind(f.Index,value):doc.WithScalar(f.Index,value);
         }

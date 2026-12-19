@@ -38,16 +38,16 @@ public sealed class Workspace
         return "";
     }
 
-    public static List<Account> Accounts(string steam,string game)
+    public static List<Account> Accounts(string steam,string game,string? only=null)
     {
         List<Account> accounts=[];
         var data=Path.Combine(steam,"userdata");
         if(Directory.Exists(steam)&&Directory.Exists(data))
-        foreach(var dir in Directory.GetDirectories(data).OrderByDescending(Directory.GetLastWriteTimeUtc))
+        foreach(var dir in Directory.GetDirectories(data))
         {
             var id=Path.GetFileName(dir);
             var folder=Path.Combine(dir,"730","local","cfg");
-            if(!uint.TryParse(id,out _)||!Directory.Exists(folder))continue;
+            if(!uint.TryParse(id,out _)||!Directory.Exists(folder)||(only!=null&&id!=only))continue;
             string launch="";
             try
             {
@@ -59,7 +59,7 @@ public sealed class Workspace
             catch(UnauthorizedAccessException){launch="!unavailable";}
             accounts.Add(new(folder,id,launch));
         }
-        if(Directory.Exists(game))
+        if(only==null && Directory.Exists(game))
         foreach(var f in Directory.EnumerateFiles(game,"pwa_userconfig*.cfg"))
         {
             var num=Path.GetFileNameWithoutExtension(f)["pwa_userconfig".Length..];
@@ -69,7 +69,7 @@ public sealed class Workspace
         return accounts;
     }
 
-    public static Workspace Scan(Account account,string game,IEnumerable<Script> scripts)
+    public static Workspace Scan(Account account,string game,IEnumerable<Script> scripts,bool scriptsOnly=false)
     {
         var w=new Workspace();
         var roles=scripts.DistinctBy(s=>s.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(s=>s.Path,StringComparer.OrdinalIgnoreCase);
@@ -94,9 +94,9 @@ public sealed class Workspace
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException)
             { w.Notices.Add("无法读取 "+Path.GetFileName(file)+"，请检查权限、大小和文件类型。"); return null; }
         }
-        if(Directory.Exists(account.Folder))
+        if(!scriptsOnly && Directory.Exists(account.Folder))
             foreach(var file in Official)Read(Path.Combine(account.Folder,file),Origin.Official);
-        if(Directory.Exists(game) && uint.TryParse(account.Id,out uint id))
+        if(!scriptsOnly && Directory.Exists(game) && uint.TryParse(account.Id,out uint id))
         {
             var steam64=((0x01100001UL<<32)|id).ToString();
             foreach(var prefix in new[]{"pwa_userconfig","pwa_keybind"})

@@ -12,9 +12,14 @@ public partial class MainWindow
 {
     void Empty()
     {
-        Add(Card(Stack(Txt("从你的 CS2 配置开始",22,"Ink",true,10),
-            Txt("没有自动找到可用的文件。在设置中选择 Steam 或个人 cfg 文件夹，也可以单独打开一个配置文件。",14,"Muted",false,24),
-            Row(Btn("选择配置目录",()=>Go("设置"),true),Txt("    "),Btn("打开文件",PickFile),Txt("    "),Btn("体验演示模式",TryDemo))),"Card",28));
+        bool unavailable=Current!=null;
+        var card=Stack(Icon("Folder",39,"Mint"),Txt("",8),
+            Txt(unavailable?"暂时无法打开这份配置":"选择要管理的 CS2 配置",21,"Ink",true,12),
+            Txt(unavailable?"文件可能已移动、受到保护或暂时不可读。请重新定位，或从工作区移除后再添加。":
+              "从本地发现勾选账号配置组或单个文件，也可以手动浏览。只有你加入的配置会显示在左上角。",14,"Muted",false,24),
+            Row(Btn("本地发现",()=>ImportConfigurations(),true),Txt("   "),Btn("选择文件",()=>ImportConfigurations(1)),Txt("   "),Btn("选择目录",()=>ImportConfigurations(2))));
+        Add(Card(card,"Card",28));
+        if(!demo)Add(Card(Pair(Txt("想先体验编辑和还原？演示窗口仅使用模拟配置。",13,"Muted"),Btn("体验演示模式",TryDemo))));
     }
     static string Brief(string s)=>s.Length>40?s[..37]+"…":s;
     static string Friendly(string s)=>Catalog.Actions.TryGetValue(s,out var label)?label+"  "+s:
@@ -32,14 +37,14 @@ public partial class MainWindow
     void Overview()
     {
         int count=work.Files.Count, diff=Differences().Count();
-        int warnings=work.Files.Sum(f=>f.Original.Diagnostics.Count)+work.Notices.Count;
+        int warnings=work.Files.Sum(f=>f.Original.Diagnostics.Count)+work.Notices.Count+checkOnly.Files.Count;
         var banner=new Grid();
         banner.ColumnDefinitions.Add(new());
         banner.ColumnDefinitions.Add(new(){Width=new GridLength(225)});
-        var activeLabel=Sources.SelectedItem?.ToString()??"";
+        var activeLabel=Current!.Label;
         var caption=Stack(Txt("当前配置    /    "+activeLabel,12,"Mint",true,8),
-            Txt(AccountName(accounts[Profiles.SelectedIndex]),22,"Ink",true,9),
-            Txt($"{count} 个配置文件   ·   {work.Files.Count(f=>f.Origin==Origin.Startup)} 个启动脚本",13,"Muted",false,18),
+            Txt(Caption(Current!),22,"Ink",true,9),
+            Txt($"当前选中 {Active.Count} 份   ·   共 {count} 份参与对比",13,"Muted",false,18),
             Row(Btn("查看配置原文",()=>Go("原文")),Txt("   "),Btn("保存为预设",()=>Go("预设"))));
         caption.VerticalAlignment=VerticalAlignment.Center;
         banner.Children.Add(caption);
@@ -55,7 +60,8 @@ public partial class MainWindow
         }
         Tile("鼠标灵敏度",Pretty("sensitivity"),"鼠标","Cursor");
         Tile("已绑定键位",Active.Sum(f=>f.Effective.Values.Count(v=>v.Binding)).ToString()+" 个","键位","Keyboard");
-        Tile("画面分辨率",Value("setting.defaultres") is string width?width+" × "+Value("setting.defaultresheight"):"—","画面","Desktop");
+        Tile("画面分辨率",Value("setting.defaultres") is string width && Value("setting.defaultresheight") is string height?
+            width+" × "+height:Missing,"画面","Desktop");
         Add(tiles);
         Heading("配置检查");
         Add(Card(Pair(Stack(Txt(diff>0?$"{diff} 项设置在不同来源中不一致":"未发现不同来源的值冲突",15,diff>0?"Warn":"Mint",true,5),
@@ -65,19 +71,20 @@ public partial class MainWindow
         foreach(var f in work.Files)
         {
             string type=f.Origin switch{Origin.Official=>"游戏本体",Origin.Startup=>"启动脚本",Origin.Backup=>"备份脚本",Origin.Platform=>"完美平台",_=>"自定义"};
-            var title=Pair(Stack(Txt(Display(f),14,"Ink",true,3),Txt($"{type}   ·   {f.Items.Count} 项    {Protection(f)}",12,"Muted")),
+            var title=Pair(Stack(Txt(Display(f),14,"Ink",true,3),Txt($"{type}   ·   {LibraryItem.Timestamp(f.Path)}   ·   {f.Items.Count} 项    {Protection(f)}",12,"Muted")),
                 Btn("查看",()=>ShowFile(f)));
             Add(Card(title,"Card",13,7));
         }
         if(!demo)Add(Pair(Txt("只读扫描不会启动游戏或执行脚本。平台配置的执行时机取决于客户端。",12,"Muted"),Btn("体验演示模式",TryDemo)));
     }
-    string Pretty(string key)=>Value(key) is string val?Friendly(val):"—";
+    string Pretty(string key)=>Value(key) is string val?Friendly(val):Missing;
     static string Protection(ConfigFile f)=>f.ReadOnly?"文件只读":!f.Original.CanEdit?"异常保护":!f.SyncAllowed?"只读保护":f.Protected?"默认不写入":"";
     void ShowFile(ConfigFile f){rawPath=f.Path;Go("原文");}
     void Checks()
     {
         Hint("这里比较文件中写入的值。脚本或平台是否实际执行，以游戏启动方式为准。");
         foreach(string msg in work.Notices)Hint(msg,true);
+        foreach(var f in checkOnly.Files)Hint($"启动覆盖提醒 · {f.Name}   未加入工作区，仅检查，不会写入。",true);
         var conflicts=Differences().ToArray();
         Heading($"跨来源差异  ·  {conflicts.Length}");
         foreach(var (id,rows) in conflicts.Take(200))

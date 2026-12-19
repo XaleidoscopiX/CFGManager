@@ -30,7 +30,7 @@ public partial class MainWindow
         if(draft.Count==0)return;
         var body=Stack(Txt("确认要写入的文件",20,"Ink",true,6),
             Txt("只写入勾选的文件。请先退出游戏与平台，等 Steam 同步完成。保存前会为每个文件创建独立备份。",13,"Muted",false,14));
-        foreach(var warning in work.Warnings(draft.Keys).Distinct())
+        foreach(var warning in work.Warnings(draft.Keys).Concat(checkOnly.Warnings(draft.Keys)).Distinct())
             body.Children.Add(Card(Txt(warning,13,"Warn"),"WarnBg",10));
         List<(CheckBox Check,ConfigFile File,Dictionary<string,string> Values)> choices=[];
         foreach(var f in work.Files.OrderByDescending(Active.Contains))
@@ -38,17 +38,57 @@ public partial class MainWindow
             bool primary=Active.Contains(f);
             var map=draft.Where(p=>(primary?Target(p.Key)==f:f.Effective.ContainsKey(p.Key))
                 && !Catalog.Same(f.Effective.GetValueOrDefault(p.Key)?.Value??"",p.Value)).ToDictionary();
+            // Keep a composite choice intact when another file starts from a different pair.
+            if(!primary)
+            foreach(var keys in VideoOptions.Pairs)
+            {
+                if(!keys.Any(draft.ContainsKey))continue;
+                if(!keys.All(f.Effective.ContainsKey)||keys.Any(k=>Value(k)==null))
+                {
+                    foreach(var key in keys)map.Remove(key);
+                    continue;
+                }
+                foreach(var key in keys)
+                    if(!Catalog.Same(f.Effective[key].Value,Value(key)!))map[key]=Value(key)!;
+            }
             if(map.Count==0)continue;
             bool allowed=f.CanWrite && map.Keys.All(f.Supports);
             string note=!allowed?"   ·   只读或含受保护的项":f.Protected?"   ·   脚本，默认不修改":!primary?"   ·   可选同步":"";
             var check=new CheckBox{Content=Display(f)+note,IsChecked=primary&&!f.Protected&&allowed,IsEnabled=allowed,Foreground=B("Ink")};
             var box=Stack(check,Txt(f.Path,11,"Muted"),Line());
+            if(map.Keys.Any(k=>VideoOptions.DisplayKeys.Contains(k)))
+            {
+                string Mode(bool next)
+                {
+                    string? Get(string k)=>next && map.TryGetValue(k,out var v)?v:f.Effective.GetValueOrDefault(k)?.Value;
+                    int index=VideoOptions.DisplayIndex(Get(VideoOptions.DisplayKeys[0]),Get(VideoOptions.DisplayKeys[1]));
+                    return index>=0?VideoOptions.DisplayLabels[index]:"未确定";
+                }
+                box.Children.Add(Txt("显示模式    "+Mode(false)+"  →  "+Mode(true),14,"Mint",true,7));
+            }
+            var actual=Stack();
+            var after=allowed?f.Apply(map):null;
             foreach(var (id,val) in map)
             {
                 var old=f.Effective.GetValueOrDefault(id);
-                box.Children.Add(Pair(Txt((old?.Raw??id)+(old!=null?$"   ·   行 {old.Line}":"   ·   新增"),13,"Muted"),
-                    Txt((old==null?"未记录":Brief(old.Value))+"    →    "+val,13,allowed?"Mint":"Warn",true)));
+                string written=old?.Raw??(id.StartsWith("bind:")?id[5..]:f.Original.Format==ConfigFormat.Commands?id:Catalog.StorageName(id));
+                box.Children.Add(Pair(Txt(written+(old!=null?$"   ·   行 {old.Line}":"   ·   新增"),13,"Muted"),
+                    Txt((old==null?Missing:Brief(old.Value))+"    →    "+val,13,allowed?"Mint":"Warn",true)));
+                if(after==null)continue;
+                var entry=after.Entries.LastOrDefault(e=>id.StartsWith("bind:")&&after.Format==ConfigFormat.Commands?
+                    e.Name.Text.Equals("bind",StringComparison.OrdinalIgnoreCase) && e.Arguments.Count==2 &&
+                    e.Arguments[0].Text.Equals(written,StringComparison.OrdinalIgnoreCase):
+                    e.Name.Text.Equals(written,StringComparison.OrdinalIgnoreCase)&&e.Arguments.Count==1);
+                if(entry==null)continue;
+                static string Slice(ConfigDocument doc,Entry e)
+                {
+                    var last=e.Arguments[^1];
+                    return doc.Source[(e.Name.Offset-(e.Name.Quoted?1:0))..(last.Offset+last.Text.Length+(last.Quoted?1:0))];
+                }
+                if(old!=null)actual.Children.Add(Txt("−  "+Slice(f.Original,f.Original.Entries[old.Index]),12,"Rose"));
+                actual.Children.Add(Txt("+  "+Slice(after,entry),12,"Mint",false,4));
             }
+            if(actual.Children.Count>0)box.Children.Add(new Expander{Header="查看原始指令差异",Content=actual,Margin=new(0,8,0,0)});
             choices.Add((check,f,map));
             body.Children.Add(Card(box));
         }
@@ -56,7 +96,7 @@ public partial class MainWindow
         var selected=choices.Where(c=>c.Check.IsChecked==true && c.Check.IsEnabled).ToArray();
         if(selected.Length==0){Info("未选择任何文件，没有写入。");return;}
         var plans=selected.Select(c=>new WritePlan(c.File,c.File.Apply(c.Values).ToBytes())).ToArray();
-        if(!demo && selected.Any(s=>s.Values.Keys.Any(k=>k.StartsWith("setting.defaultres")||k.StartsWith("setting.refreshrate"))))
+        if(!demo && Catalog.Number(Value("setting.fullscreen"))!=0 && selected.Any(s=>s.Values.Keys.Any(k=>k.StartsWith("setting.defaultres")||k.StartsWith("setting.refreshrate"))))
             CheckDisplays();
         var left=draft.Where(p=>!selected.Any(c=>c.File==Target(p.Key)&&c.Values.ContainsKey(p.Key))).ToArray();
         store.Commit(plans);
@@ -147,6 +187,15 @@ public partial class MainWindow
             if(!safe || Target(id)?.Supports(id)!=true){skipped++;continue;}
             if(Value(id) is string current && Catalog.Same(current,value!))continue;
             map[id]=value!;
+        }
+        foreach(var pair in VideoOptions.Pairs)
+        {
+            if(!pair.Any(map.ContainsKey))continue;
+            string? Candidate(string key)=>map.GetValueOrDefault(key)??Value(key);
+            if(pair.All(k=>Candidate(k)!=null) &&
+               (pair!=VideoOptions.DisplayKeys || VideoOptions.DisplayIndex(Candidate(pair[0]),Candidate(pair[1]))>=0) &&
+               (pair!=VideoOptions.SampleKeys || VideoOptions.SampleIndex(Candidate(pair[0]),Candidate(pair[1]))>=0))continue;
+            foreach(var key in pair)if(map.Remove(key))skipped++;
         }
         if(map.Count==0){Info($"没有需要更改的项目。已跳过 {skipped} 项不支持或受保护的设置。");return;}
         var body=Stack(Txt($"将 {map.Count} 项加入草稿，跳过 {skipped} 项。",16,"Ink",true,12),

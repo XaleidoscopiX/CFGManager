@@ -19,6 +19,8 @@ internal static class Demo
             $"\"config\"\r\n{{\r\n\t\"{name}\"\r\n\t{{\r\n"+
             string.Join("\r\n",pairs.Select(p=>$"\t\t\"{p.Key}\"\t\t\"{p.Value}\""))+"\r\n\t}\r\n}\r\n";
         var cross=CrosshairCode.Defaults();
+        Create(Path.Combine(root,"Steam","config","loginusers.vdf"),
+            "users { \""+((0x01100001UL<<32)|42)+"\" { PersonaName \"北岸练习生\" } }");
         cross["sensitivity"]="1.35000000";
         cross["zoom_sensitivity_ratio"]="0.97";
         cross["sensitivity_y_scale"]="1";
@@ -43,6 +45,8 @@ internal static class Demo
               "setting.refreshrate_numerator" "144"
               "setting.refreshrate_denominator" "1"
               "setting.fullscreen" "1"
+              "setting.nowindowborder" "1"
+              "setting.r_csgo_cmaa_enable" "0"
               "setting.mat_vsync" "0"
               "setting.msaa_samples" "2"
               "setting.videocfg_shadow_quality" "2"

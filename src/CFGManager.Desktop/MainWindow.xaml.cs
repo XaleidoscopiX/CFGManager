@@ -26,12 +26,14 @@ public partial class MainWindow : Window
     readonly Preferences prefs;
     readonly SafeStore store;
     Workspace work=new();
-    List<Account> accounts=[];
-    readonly List<(string Name,List<ConfigFile> Files)> groups=[];
-    List<ConfigFile> Active => groups.Count==0 ? [] : groups[Math.Max(0,Sources.SelectedIndex)].Files;
+    Library Library=>prefs.Library;
+    LibraryItem? Current=>Library.Selected;
+    List<ConfigFile> Active => work.Files.Where(f=>Current?.Contains(f.Path)==true).ToList();
+    Workspace checkOnly=new();
+    Dictionary<string,string> nicknames=[];
     readonly Dictionary<string,string> draft=new(StringComparer.OrdinalIgnoreCase);
     string page="概览";
-    bool loading;
+
     string selectedKey="SPACE";
     readonly string[] pages=["概览","键位","准星","鼠标","画面","声音","其他","检查","原文","预设","备份","设置"];
     readonly string[] icons=["Home","Keyboard","Target","Cursor","Desktop","Speaker2","Options","ShieldCheckmark","Document","Library","History","Settings"];
@@ -42,7 +44,15 @@ public partial class MainWindow : Window
         demo=demoMode;
         root=isolatedRoot??(demo?Path.Combine(App.Home,"Demo"):App.Home);
         if(demo)Demo.Generate(root);
-        prefs=demo?new Preferences{Steam=Path.Combine(root,"Steam"),Game=Path.Combine(root,"game")}:Preferences.Load(root);
+        prefs=Preferences.Load(root);
+        if(demo)
+        {
+            prefs.Steam=Path.Combine(root,"Steam");prefs.Game=Path.Combine(root,"game");
+            prefs.UserFolder="";
+            bool IsExample(string path)=>Path.GetFullPath(path).StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+            prefs.Library.Items.RemoveAll(i=>!i.Paths.All(IsExample));
+            prefs.Scripts.RemoveAll(s=>!IsExample(s.Path));
+        }
         store=new(Path.Combine(root,"Backups"),()=>!demo && Running());
         InitializeComponent();
         Width=Math.Min(Width,SystemParameters.WorkArea.Width-24);
@@ -52,18 +62,8 @@ public partial class MainWindow : Window
         Refresh.Click+=(_,_)=>Run(()=>{if(ConfirmLeave())Scan();});
         Discard.Click+=(_,_)=>{if(ConfirmLeave()){draft.Clear();Render();}};
         SaveButton.Click+=(_,_)=>Run(Review);
-        Profiles.SelectionChanged+=(_,_)=>Run(()=>{
-            if(loading||Profiles.SelectedIndex<0)return;
-            if(!ConfirmLeave()){loading=true;Profiles.SelectedIndex=accounts.FindIndex(a=>AccountKey(a)==prefs.Selected);loading=false;return;}
-            prefs.Selected=AccountKey(accounts[Profiles.SelectedIndex]);prefs.Save(root);ReadProfile();
-        });
-        int previous=0;
-        Sources.SelectionChanged+=(_,_)=>Run(()=>{
-            if(loading){previous=Math.Max(Sources.SelectedIndex,0);return;}
-            if(!ConfirmLeave()){loading=true;Sources.SelectedIndex=previous;loading=false;return;}
-            previous=Sources.SelectedIndex;
-            draft.Clear();Render();
-        });
+        Profiles.Click+=(_,_)=>Run(ShowLibrary);
+        Import.Click+=(_,_)=>Run(()=>ImportConfigurations());
         Closing+=(_,e)=>e.Cancel=!ConfirmLeave();
         PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.F5){e.Handled=true;Run(()=>{if(ConfirmLeave())Scan();});}
@@ -98,60 +98,44 @@ public partial class MainWindow : Window
         foreach(var (key,pair) in palette)Application.Current.Resources[key]=Paint(dark?pair.Dark:pair.Light);
         Refresh.Content=Icon("ArrowClockwise",17);
     }
-    static string AccountKey(Account a)=>a.Id.Length>0?a.Id:a.Folder;
-    string AccountName(Account a)=>prefs.Names.GetValueOrDefault(AccountKey(a),a.Label)+(a.Extra.Length>0?" · "+a.Extra:"");
+    string AccountName(LibraryItem item)
+    {
+        if(prefs.Names.TryGetValue(item.AccountId,out var note) && item.AccountId!="")return note;
+        if(nicknames.TryGetValue(item.AccountId,out var nick))return nick;
+        return item.AccountId!=""?"本地账号":item.Group?"本地配置组":"";
+    }
+    string Caption(LibraryItem item)=>prefs.Notes.GetValueOrDefault(item.Key,
+        AccountName(item) is {Length:>0} nick?nick:item.Group?"本地配置组":Path.GetFileNameWithoutExtension(item.Paths[0]));
     string Steam=>prefs.Steam!=""?prefs.Steam:(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath","") as string
         ?? Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam","InstallPath","") as string??"").Replace('/','\\');
     string game="";
     void Scan()
     {
-        loading=true;
-        try
+        game=prefs.Game;
+        if(game=="" && Library.Items.Count>0)
         {
-            game=prefs.Game!=""?prefs.Game:Workspace.FindGame(Steam);
-            accounts=Workspace.Accounts(Steam,game);
-            if(!demo && prefs.Selected.Length==0 &&
-               Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess","ActiveUser",0) is int active && active!=0)
-                prefs.Selected=unchecked((uint)active).ToString();
-            if(Directory.Exists(prefs.UserFolder)&&accounts.All(a=>!a.Folder.Equals(prefs.UserFolder,StringComparison.OrdinalIgnoreCase)))
-                accounts.Insert(0,new(prefs.UserFolder,"",""));
-            if(accounts.Count==0)accounts.Add(new("","",""));
-            Profiles.ItemsSource=accounts.Select(a=>demo?"演示账号":AccountName(a)).ToArray();
-            Profiles.SelectedIndex=Math.Max(0,accounts.FindIndex(a=>AccountKey(a)==prefs.Selected));
-            prefs.Selected=AccountKey(accounts[Profiles.SelectedIndex]);
+            try {game=Workspace.FindGame(Steam);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
         }
-        catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            accounts=[new("","","")];Profiles.ItemsSource=new[]{"手动选择目录"};Profiles.SelectedIndex=0;
-            App.Log(e);game="";
-        }
-        finally {loading=false;}
+        nicknames=Library.Items.Count==0?[]:Core.Library.Nicknames(Steam);
         ReadProfile();
     }
-
     void ReadProfile(bool keep=false)
     {
-        string? last=keep?Sources.SelectedItem as string:null;
-        var account=accounts[Profiles.SelectedIndex];
-        work=Workspace.Scan(account,game,prefs.Scripts);
+        work=Library.Open(Library.Items.Count==0?"":Steam,game,prefs.Scripts,out checkOnly);
         if(!Directory.Exists(game))work.Notices.Add("未定位游戏 CFG 目录，启动脚本检查不完整。请在软件设置中选择目录。");
+        if(!keep)rawPath=null;
         draft.Clear();
-        loading=true;
-        groups.Clear();
-        var official=work.Files.Where(f=>f.Origin==Origin.Official).ToList();
-        if(official.Count>0)groups.Add(("CS2  ·  游戏本体",official));
-        foreach(var f in work.Files.Where(f=>f.Origin!=Origin.Official))
-            groups.Add((Display(f),[f]));
-        if(groups.Count==0)groups.Add(("未选择配置",[]));
-        Sources.ItemsSource=groups.Select(g=>g.Name).ToArray();
-        Sources.SelectedIndex=Math.Max(0,groups.FindIndex(g=>g.Name==last));
-        loading=false;
         Render();
     }
-    static string Display(ConfigFile f)=>f.Origin switch{
-        Origin.Platform=>f.Name.StartsWith("pwa_keybind")?"完美  ·  额外绑键":"完美  ·  个人配置",
-        Origin.Startup=>"启动  ·  "+f.Name, Origin.Backup=>"备份  ·  "+f.Name,_=>f.Name
-    };
+    string Display(ConfigFile file)
+    {
+        string label=file.Origin switch{
+            Origin.Platform=>"完美",Origin.Startup=>"启动",Origin.Backup=>"备份",
+            Origin.Official=>"本体",_=>"自定义"
+        };
+        return label+" · "+file.Name;
+    }
 
     bool Ask(string message,string title="请确认")=>MessageBox.Show(this,message,title,MessageBoxButton.YesNo,
         MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
@@ -224,6 +208,7 @@ public partial class MainWindow : Window
 
     void Render(bool stay=false)
     {
+        UpdateSelector();
         var pos=Scroll.VerticalOffset;
         Nav.Children.Clear();Lower.Children.Clear();Page.Children.Clear();Pinned.Children.Clear();
         TitleText.Text=titles[Array.IndexOf(pages,page)];

@@ -44,7 +44,7 @@ public partial class MainWindow
                 var act=Txt(val==null?"":Catalog.Actions.GetValueOrDefault(val,"自定义"),10,k==selectedKey?"Base":"Ink");
                 act.TextAlignment=TextAlignment.Center;act.TextWrapping=TextWrapping.NoWrap;act.TextTrimming=TextTrimming.CharacterEllipsis;
                 if(k==selectedKey)glyph.Foreground=act.Foreground=Paint("#0D2822");
-                keycap.Content=Stack(glyph,act);keycap.ToolTip=k+"   "+(val==null?"未记录":Brief(val));
+                keycap.Content=Stack(glyph,act);keycap.ToolTip=k+"   "+(val==null?"该项目未设置":Brief(val));
                 Grid.SetColumn(keycap,i);grid.Children.Add(keycap);
             }
             keyboard.Children.Add(grid);
@@ -60,7 +60,7 @@ public partial class MainWindow
         var options=Row(Choice(allKeys,Array.IndexOf(allKeys,selectedKey),i=>{selectedKey=allKeys[i];Render(true);},135),
             Txt("     →     ",14,"Muted"),picker);
         if(draft.ContainsKey(key)){options.Children.Add(Txt("    "));options.Children.Add(Btn("复原",()=>{draft.Remove(key);Render(true);}));}
-        var desc=picker.IsEnabled? "当前动作    "+(action??"未记录，可选择动作新增"):
+        var desc=picker.IsEnabled? "当前动作    "+(action??"该项目未设置，可选择动作新增"):
             "此项为自定义命令、受保护的绑定，或当前来源无法新增。";
         Add(Card(Stack(options,Line(),Txt(desc,13,"Muted"))));
         if(action!=null)
@@ -82,103 +82,6 @@ public partial class MainWindow
         }
     }
 
-    void Parameters(string category,Action? update=null)
-    {
-        var list=Catalog.Fields.Where(p=>p.Value.Category==category && Value(p.Key)!=null).ToList();
-        if(list.Count==0){Hint("当前来源没有可识别的此类参数。请切换到游戏本体或其他配置。");return;}
-        if(category=="画面")
-        {
-            var n=Catalog.Number(Value("setting.refreshrate_numerator"));
-            var d=Catalog.Number(Value("setting.refreshrate_denominator"));
-            if(n!=null&&d>0)Hint($"当前刷新率  {n/d:0.##} Hz    ·    保存全屏设置前将检查显示器支持的模式。");
-            if(!demo && new[]{"setting.defaultres","setting.defaultresheight","setting.refreshrate_numerator","setting.refreshrate_denominator"}
-                .All(k=>Target(k)?.Supports(k)==true))
-            {
-                var modes=DisplayModes().Distinct().OrderByDescending(m=>m.W).ThenByDescending(m=>m.H)
-                    .ThenByDescending(m=>m.Hz).ToArray();
-                if(modes.Length>0)
-                {
-                    var options=Choice(["选择分辨率与刷新率",..modes.Select(m=>$"{m.W} × {m.H}    {m.Hz} Hz")],0,i=>Run(()=>{
-                        if(i==0)return;
-                        var m=modes[i-1];
-                        Edit("setting.defaultres",m.W.ToString());Edit("setting.defaultresheight",m.H.ToString());
-                        Edit("setting.refreshrate_numerator",m.Hz.ToString());Edit("setting.refreshrate_denominator","1");
-                        Render();
-                    }),230);
-                    Add(Card(Pair(Txt("主显示器支持的模式",14,"Ink",true),options)));
-                }
-            }
-        }
-        var panel=Stack();
-        foreach(var (id,meta) in list)
-        {
-            string val=Value(id)!;
-            var file=Target(id)!;
-            bool enabled=file.Supports(id);
-            var caption=Txt(meta.Title,14,"Ink",true,3);
-            var raw=Txt(file.Effective.GetValueOrDefault(id)?.Raw??id,11,"Muted");
-            raw.FontFamily=new FontFamily("Consolas");
-            var info=Stack(caption,raw,Txt(meta.Tip,12,"Muted"));
-            info.ToolTip=Display(file);
-            var controls=Row();
-            var reset=Btn("↶",()=>{draft.Remove(id);Render(true);});
-            reset.Padding=new(5);reset.Width=32;reset.Margin=new(9,0,0,0);
-            reset.ToolTip="恢复原始值";reset.IsEnabled=draft.ContainsKey(id);
-            void Set(string text)
-            {
-                Edit(id,text);reset.IsEnabled=draft.ContainsKey(id);caption.Foreground=B(reset.IsEnabled?"Mint":"Ink");
-                update?.Invoke();
-            }
-            caption.Foreground=B(reset.IsEnabled?"Mint":"Ink");
-            string[]? choices=meta.Choices;
-            if(choices!=null||id=="setting.msaa_samples")
-            {
-                var nums=choices==null?new[]{0,2,4,8}:Enumerable.Range(0,choices.Length).ToArray();
-                var labels=choices??["关闭","2× MSAA","4× MSAA","8× MSAA"];
-                var box=Choice(labels,Array.FindIndex(nums,x=>x==Catalog.Number(val)),i=>
-                    Set(val is "true" or "false" ? (i==0?"false":"true"):nums[i].ToString()),155);
-                controls.Children.Add(box);
-            }
-            else
-            {
-                bool adjusting=false;
-                var input=new TextBox{Width=112,Text=val,ToolTip=$"{meta.Min} – {meta.Max}",VerticalContentAlignment=VerticalAlignment.Center};
-                input.TextChanged+=(_,_)=>{if(input.IsKeyboardFocused)SaveButton.IsEnabled=true;};
-                var limits=id switch{"sensitivity"=>(0.01,6d),"cl_crosshair_length"=>(0d,40d),
-                    "cl_crosshair_gap"=>(-20d,40d),_=>( (double)meta.Min,(double)meta.Max )};
-                var slider=new Slider{Width=126,Minimum=limits.Item1,Maximum=limits.Item2,
-                    TickFrequency=(double)meta.Step,IsSnapToTickEnabled=true,Value=(double)(Catalog.Number(val)??0),
-                    VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,12,0)};
-                slider.ValueChanged+=(_,_)=>{
-                    if(adjusting)return;
-                    string text=Math.Round(slider.Value,5).ToString("0.#####",CultureInfo.InvariantCulture);
-                    input.Text=text;Set(text);
-                };
-                void Finish()
-                {
-                    string text=input.Text.Trim();
-                    if(text==Value(id)){UpdateStatus();return;}
-                    if(!meta.Valid(text) || text.Length>32 || text.Any(c=>!"0123456789eE+-.".Contains(c)))
-                    {
-                        input.Text=Value(id);UpdateStatus();
-                        Status.Text=$"{meta.Title}  请输入 {meta.Min} 到 {meta.Max} 之间的有效数值。";
-                        Status.Foreground=B("Warn");return;
-                    }
-                    adjusting=true;slider.Value=(double)Catalog.Number(text)!;adjusting=false;
-                    Set(text);
-                }
-                input.LostKeyboardFocus+=(_,_)=>Finish();
-                input.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Finish();e.Handled=true;}};
-                if(id=="cl_crosshair_gap" || (meta.Max<=1000 && meta.Max>=1 && meta.Min>=-10 && !id.StartsWith("setting.default")))
-                    controls.Children.Add(slider);
-                controls.Children.Add(input);
-            }
-            controls.IsEnabled=enabled;controls.Children.Add(reset);
-            if(panel.Children.Count>0)panel.Children.Add(Line());
-            panel.Children.Add(Pair(info,controls));
-        }
-        Add(Card(panel));
-    }
 
     int Dimension(string key,int fallback)=>Catalog.Number(Value(key)??work.Files.Where(f=>f.Origin==Origin.Official)
         .Select(f=>f.Effective.GetValueOrDefault(key)?.Value).FirstOrDefault(s=>s!=null)) is decimal n && n>=240 && n<=16384?(int)n:fallback;
@@ -241,7 +144,7 @@ public partial class MainWindow
         }
         if(V("dot")>0||style==6){var dot=Math.Max(2,width);Bar(-dot/2,-dot/2,dot,dot);}
         int gcd=Gcd(w,h);
-        var label=Txt($"{w} × {h}   ·   {w/gcd}:{h/gcd}   ·   "+(old?"旧版示意":"静态示意"),11);
+        var label=Txt($"{w} × {h}   ·   {w/gcd}:{h/gcd}   ·   "+(old?"旧版示意":defaults.Keys.Any(k=>Value(k)==null)?"示意含参考值":"静态示意"),11);
         label.HorizontalAlignment=HorizontalAlignment.Center;label.VerticalAlignment=VerticalAlignment.Bottom;
         label.Foreground=Brushes.White;label.Margin=new(0,0,0,9);scene.Children.Add(label);
         return host;
@@ -259,6 +162,7 @@ public partial class MainWindow
         }),Txt("  "),Btn("复制分享码",()=>{
             var map=Catalog.Fields.Keys.Where(k=>Value(k)!=null).ToDictionary(k=>k,k=>Value(k)!);
             if(!map.ContainsKey("cl_crosshair_length")){Info("没有新版长度参数，无法可靠生成新版分享码。");return;}
+            if(CrosshairCode.Defaults().Keys.Any(k=>!map.ContainsKey(k)) && !Ask("有未设置的准星项。要用软件参考值补齐分享码吗？原文件不会改变。"))return;
             code.Text=CrosshairCode.Encode(map,Dimension("setting.defaultresheight",1080));Clipboard.SetText(code.Text);
             Status.Text="分享码已复制。缺失字段使用默认值。";
         }),Txt("  "),Btn("换背景",()=>{backdrop=(backdrop+1)%3;Draw();}));

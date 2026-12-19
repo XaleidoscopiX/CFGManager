@@ -4,7 +4,7 @@
  Background="{DynamicResource Base}" Foreground="{DynamicResource Ink}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14"
  Title="CFG Manager  ·  CS2 配置管理器" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <Grid Background="{DynamicResource Base}">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="202"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="218"/><ColumnDefinition/></Grid.ColumnDefinitions>
   <Border Grid.Column="0" Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
    <DockPanel Margin="14,0">
     <StackPanel DockPanel.Dock="Top">
@@ -20,7 +20,14 @@
        <TextBlock Text="COUNTER-STRIKE 2" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="10" Foreground="{DynamicResource Muted}"/>
       </StackPanel>
      </StackPanel>
-     <ComboBox x:Name="Profiles" Height="36" Margin="0,0,0,12" ToolTip="切换账号" AutomationProperties.Name="选择账号"/>
+     <Button x:Name="Profiles" HorizontalContentAlignment="Stretch" Padding="10,8" Margin="0,0,0,10" AutomationProperties.Name="工作区切换器"/>
+     <Popup x:Name="LibraryPopup" PlacementTarget="{Binding ElementName=Profiles}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="5">
+      <Border Background="{DynamicResource Side}" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Line}" Padding="14" Width="594">
+       <DockPanel><TextBlock Text="我的工作区" Foreground="{DynamicResource Ink}" FontSize="16" FontWeight="Bold" DockPanel.Dock="Top" Margin="3,0,0,12"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="LibraryScroll" MaxHeight="440"><StackPanel x:Name="LibraryRows"/></ScrollViewer>
+       </DockPanel>
+      </Border>
+     </Popup>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" x:Name="Lower" Margin="0,7,0,10"/>
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Nav"/></ScrollViewer>
@@ -32,8 +39,8 @@
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock x:Name="TitleText" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
     <StackPanel Orientation="Horizontal" Grid.Column="1" VerticalAlignment="Center">
-     <TextBlock Text="编辑来源" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
-     <ComboBox x:Name="Sources" Width="191" Height="36" AutomationProperties.Name="编辑来源"/>
+     <TextBlock x:Name="SourceTag" Foreground="{DynamicResource Mint}" VerticalAlignment="Center" FontSize="12" Margin="0,0,16,0"/>
+     <Button x:Name="Import" Content="＋ 添加/导入配置" Background="{DynamicResource Tint}" Foreground="{DynamicResource Mint}" FontWeight="SemiBold" Height="36"/>
      <Button x:Name="Refresh" Margin="9,0,0,0" Width="38" Padding="0" ToolTip="重新扫描  F5" AutomationProperties.Name="重新扫描"/>
     </StackPanel>
    </Grid>
