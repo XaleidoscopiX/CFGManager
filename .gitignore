@@ -1,0 +1,34 @@
+# Local SDK, package cache, IDE and generated output
+/.tools/
+/.vs/
+/.idea/
+**/bin/
+**/obj/
+**/TestResults/
+*.user
+*.suo
+*.trx
+*.log
+*.zip
+*.exe
+*.dll
+*.pdb
+/artifacts/
+/publish/
+
+# Player data must never be part of the project. Tests use inline synthetic strings.
+*.cfg
+*.vcfg*
+*.txt
+*.vdf
+*.pwa
+*.bak
+*.dmp
+**/userdata/
+**/Backups/
+**/Presets/
+**/Logs/
+**/Settings/
+**/Samples/
+**/LocalData/
+.env*

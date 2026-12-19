@@ -1,0 +1,113 @@
+using System.Text;
+
+namespace CFGManager.Core;
+
+public enum ConfigFormat { Commands, KeyValues }
+public enum TextFormat { Utf8, Utf8Bom, Utf16Le, Utf16Be, Unsupported }
+public enum Issue
+{
+    UnsupportedEncoding, UnterminatedQuote, UnexpectedToken, MissingValue, MissingBrace,
+    ExcessiveNesting, Legacy, Renamed, Removed, Unverified, MixedCrosshair, UnbindAll, UnboundMarker
+}
+
+public sealed record Diagnostic(Issue Code, int Line, string Message);
+
+// Offsets refer to the unchanged .NET string. A token's range excludes its surrounding quotes.
+// Text keeps source escapes verbatim. No token is ever executed or expanded.
+public readonly record struct Token(string Text, int Offset, int Line, bool Quoted);
+
+public sealed record Entry(IReadOnlyList<string> Scope, Token Name, IReadOnlyList<Token> Arguments);
+
+public sealed class ConfigDocument
+{
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly UnicodeEncoding Le = new(false, true, true);
+    private static readonly UnicodeEncoding Be = new(true, true, true);
+    private readonly byte[] original;
+    private readonly Encoding? encoding;
+    private readonly int prefixLength;
+
+    public ConfigFormat Format { get; }
+    public TextFormat EncodingKind { get; }
+    public string Source { get; }
+    public IReadOnlyList<Entry> Entries { get; }
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
+    public bool CanEdit { get; }
+
+    public static ConfigDocument Parse(ReadOnlySpan<byte> bytes, ConfigFormat format)
+    {
+        if (!Enum.IsDefined(format))
+            throw new ArgumentOutOfRangeException(nameof(format));
+        return new ConfigDocument(bytes.ToArray(), format);
+    }
+
+    private ConfigDocument(byte[] bytes, ConfigFormat format)
+    {
+        original = bytes;
+        Format = format;
+        (EncodingKind, encoding, prefixLength) = Detect(bytes);
+        try
+        {
+            Source = encoding.GetString(bytes.AsSpan(prefixLength));
+            if (Source.Contains('\0'))
+                throw new DecoderFallbackException();
+        }
+        catch (DecoderFallbackException)
+        {
+            EncodingKind = TextFormat.Unsupported;
+            Source = "";
+            Entries = Array.Empty<Entry>();
+            Diagnostics = Array.AsReadOnly<Diagnostic>([
+                new(Issue.UnsupportedEncoding, 1, "编码无法可靠识别或包含空字符，已保留原始字节并禁用编辑。")
+            ]);
+            return;
+        }
+
+        var issues = new List<Diagnostic>();
+        var entries = Parser.Read(Source, format, issues);
+        CanEdit = issues.Count == 0;
+        Compatibility.Inspect(entries, format, issues);
+        Entries = entries.AsReadOnly();
+        Diagnostics = issues.AsReadOnly();
+    }
+
+    private static (TextFormat, Encoding, int) Detect(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) return (TextFormat.Utf8Bom, Utf8, 3);
+        if (bytes.StartsWith(Le.Preamble)) return (TextFormat.Utf16Le, Le, 2);
+        if (bytes.StartsWith(Be.Preamble)) return (TextFormat.Utf16Be, Be, 2);
+        return (TextFormat.Utf8, Utf8, 0);
+    }
+
+    public byte[] ToBytes() => (byte[])original.Clone();
+
+    // The first milestone permits only a single explicit numeric/boolean edit in memory.
+    // Use the occurrence index rather than a dictionary so duplicate assignments survive.
+    public ConfigDocument WithScalar(int entryIndex, string value)
+    {
+        if (!CanEdit) throw new InvalidOperationException("文档含语法或编码异常，已禁止修改。");
+        var entry = Entries[entryIndex];
+        if (entry.Arguments.Count != 1 || !IsScalar(entry.Arguments[0].Text)
+            || Compatibility.IsProtected(entry.Name.Text)
+            || (Format == ConfigFormat.Commands && Parser.IsDirective(entry.Name.Text)))
+            throw new InvalidOperationException("该条目不支持标量编辑。");
+        if (!IsScalar(value)) throw new ArgumentException("仅允许有限数值或布尔值。", nameof(value));
+
+        var token = entry.Arguments[0];
+        if (token.Text == value) return this;
+        int start = prefixLength + encoding!.GetByteCount(Source.AsSpan(0, token.Offset));
+        int end = start + encoding.GetByteCount(token.Text);
+        byte[] replacement = encoding.GetBytes(value);
+        var result = new byte[original.Length - (end - start) + replacement.Length];
+        original.AsSpan(0, start).CopyTo(result);
+        replacement.CopyTo(result, start);
+        original.AsSpan(end).CopyTo(result.AsSpan(start + replacement.Length));
+        return new ConfigDocument(result, Format);
+    }
+
+    private static bool IsScalar(string value) =>
+        value is "true" or "false" ||
+        (!string.IsNullOrEmpty(value) && value.All(c => char.IsAsciiDigit(c) || c is '-' or '+' or '.' or 'e' or 'E')
+            && double.TryParse(value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var n) && double.IsFinite(n));
+}

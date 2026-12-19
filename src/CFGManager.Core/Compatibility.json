@@ -1,0 +1,21 @@
+{
+  "cl_cmdrate": { "code": "Removed", "message": "旧版命令发送频率，当前 CS2 已移除。原文保留。" },
+  "cl_updaterate": { "code": "Removed", "message": "旧版更新频率，当前 CS2 已移除。原文保留。" },
+  "net_graph": { "code": "Removed", "message": "旧网络图表已移除，可查看 cl_hud_telemetry_* 系列。功能不能一一对应。" },
+  "zoom_sensitivity_ratio_mouse": { "code": "Renamed", "message": "旧开镜灵敏度倍率，现用 zoom_sensitivity_ratio。" },
+  "cl_righthand": { "code": "Legacy", "message": "旧左右手偏好，对照 cl_prefer_lefthanded 时注意布尔含义相反。" },
+  "cl_crosshairsize": { "code": "Legacy", "message": "旧准星长度，现用 cl_crosshair_length。单位不同，不能直接复制数值。", "crosshairPeer": "cl_crosshair_length" },
+  "cl_crosshairthickness": { "code": "Legacy", "message": "旧准星粗细，现用 cl_crosshair_thickness。需结合分辨率核对。", "crosshairPeer": "cl_crosshair_thickness" },
+  "cl_crosshairgap": { "code": "Legacy", "message": "旧准星间距，现用 cl_crosshair_gap。请核对实际效果。", "crosshairPeer": "cl_crosshair_gap" },
+  "cl_crosshairalpha": { "code": "Legacy", "message": "旧准星透明度，现用 cl_crosshaircolor_a。", "crosshairPeer": "cl_crosshaircolor_a" },
+  "cl_crosshaircolor": { "code": "Legacy", "message": "旧准星颜色编号，请核对新版颜色分量。" },
+  "cl_crosshairusealpha": { "code": "Unverified", "message": "旧透明度开关，当前支持情况待核实。" },
+  "cl_crosshairgap_useweaponvalue": { "code": "Unverified", "message": "旧武器间距选项，当前支持情况待核实。" },
+  "cl_crosshair_outlinethickness": { "code": "Unverified", "message": "旧描边粗细选项，当前支持情况待核实。" },
+  "+moveleft": { "code": "Renamed", "message": "旧左移指令，现用 +left。" },
+  "-moveleft": { "code": "Renamed", "message": "旧停止左移指令，现用 -left。" },
+  "+moveright": { "code": "Renamed", "message": "旧右移指令，现用 +right。" },
+  "-moveright": { "code": "Renamed", "message": "旧停止右移指令，现用 -right。" },
+  "+speed": { "code": "Renamed", "message": "旧静步指令，现用 +sprint。" },
+  "-speed": { "code": "Renamed", "message": "旧停止静步指令，现用 -sprint。" }
+}
